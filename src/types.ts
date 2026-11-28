@@ -10,6 +10,8 @@ export interface StatusEntry {
 }
 
 export interface RepoStatus {
+  /** 当前 HEAD 指向的提交；初始仓库没有提交时为 null */
+  head: string | null;
   branch: string | null;
   upstream: string | null;
   ahead: number;
@@ -69,6 +71,8 @@ export interface CommitResult {
   subject: string;
 }
 
+export type ResetMode = "soft" | "mixed" | "hard";
+
 export interface BranchInfo {
   name: string;
   current: boolean;
@@ -93,11 +97,6 @@ export interface CommitSummary {
 export interface MergeOutcome {
   conflict: boolean;
   message: string;
-}
-
-export interface GraphRow {
-  graph: string;
-  commit: CommitSummary | null;
 }
 
 export interface CommitFile {

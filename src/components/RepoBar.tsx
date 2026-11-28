@@ -17,6 +17,7 @@ import {
 import { useRepo } from "../stores/repo";
 import type { RemoteBranch } from "../types";
 import { CherryPicker } from "./CherryPicker";
+import { ThemePanel } from "./ThemePanel";
 
 type PendingSwitch =
   | { kind: "local"; name: string }
@@ -429,6 +430,8 @@ export function RepoBar() {
           </button>
         </>
       )}
+
+      <ThemePanel />
 
       <button
         className="icon-btn"

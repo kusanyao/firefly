@@ -1,10 +1,9 @@
 import { useEffect } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { ChangeList } from "./components/ChangeList";
+import { ChangesPane } from "./components/ChangesPane";
 import { CommitDetail } from "./components/CommitDetail";
-import { CommitList } from "./components/CommitList";
-import { CommitPanel } from "./components/CommitPanel";
 import { DiffView } from "./components/DiffView";
+import { HistoryPane } from "./components/HistoryPane";
 import { RepoBar } from "./components/RepoBar";
 import { groupChanges } from "./lib/changes";
 import { useRepo } from "./stores/repo";
@@ -87,15 +86,14 @@ export default function App() {
       {repo ? (
         view === "changes" ? (
           <div className="workspace">
-            <ChangeList />
+            <ChangesPane />
             <main className="main">
               <DiffView />
-              <CommitPanel />
             </main>
           </div>
         ) : (
           <div className="workspace">
-            <CommitList />
+            <HistoryPane />
             <CommitDetail />
           </div>
         )

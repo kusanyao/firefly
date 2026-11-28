@@ -3,7 +3,7 @@ use super::diff::{
 };
 use std::collections::HashSet;
 use super::{run_git, run_git_bytes, GitError, GitResult};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -158,6 +158,31 @@ fn selects_all_added_lines(diff: &FileDiff, refs: &[LineRef]) -> bool {
         }
     }
     any
+}
+
+/// 重置的三种模式，与 `git reset --soft/--mixed/--hard` 一一对应。
+#[derive(Debug, Clone, Copy, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ResetMode {
+    Soft,
+    Mixed,
+    Hard,
+}
+
+/// 把当前分支重置到指定提交。之后的提交从分支上消失，但仍在 reflog 里。
+pub fn reset_to(repo: &str, hash: &str, mode: ResetMode) -> GitResult<()> {
+    if hash.is_empty() || hash.starts_with('-') {
+        return Err(GitError::new("无效的提交"));
+    }
+
+    let flag = match mode {
+        ResetMode::Soft => "--soft",
+        ResetMode::Mixed => "--mixed",
+        ResetMode::Hard => "--hard",
+    };
+    // 末尾的 `--` 避免同名的文件路径被当成 reset 的目标
+    run_git(repo, &["reset", flag, hash, "--"])?;
+    Ok(())
 }
 
 pub fn commit(repo: &str, message: &str, amend: bool) -> GitResult<CommitResult> {
@@ -413,6 +438,53 @@ mod tests {
         assert!(staged.hunks.is_empty());
         let worktree = read_file_diff(repo, "newfile.txt", false).unwrap();
         assert!(worktree.untracked);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn resets_to_commit_with_each_mode() {
+        let dir = std::env::temp_dir().join(format!("firefly-reset-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        init_repo(&dir);
+
+        let repo = dir.to_str().unwrap();
+        let git_commit = |message: &str| {
+            let status = std::process::Command::new("git")
+                .arg("-C")
+                .arg(&dir)
+                .args(["-c", "user.name=T", "-c", "user.email=t@e.com"])
+                .args(["commit", "-qm", message])
+                .status()
+                .unwrap();
+            assert!(status.success(), "git commit failed");
+        };
+
+        std::fs::write(dir.join("a.txt"), "one\n").unwrap();
+        stage_file(repo, "a.txt").unwrap();
+        git_commit("first");
+
+        std::fs::write(dir.join("a.txt"), "two\n").unwrap();
+        stage_file(repo, "a.txt").unwrap();
+        git_commit("second");
+
+        // 软重置：第二次提交的改动回到暂存区，工作区不动
+        reset_to(repo, "HEAD~1", ResetMode::Soft).unwrap();
+        assert!(!read_file_diff(repo, "a.txt", true).unwrap().hunks.is_empty());
+        assert!(read_file_diff(repo, "a.txt", false).unwrap().hunks.is_empty());
+
+        // 混合重置：改动从暂存区退回工作区
+        reset_to(repo, "HEAD", ResetMode::Mixed).unwrap();
+        assert!(read_file_diff(repo, "a.txt", true).unwrap().hunks.is_empty());
+        assert!(!read_file_diff(repo, "a.txt", false).unwrap().hunks.is_empty());
+
+        // 硬重置：工作区也恢复到该提交
+        reset_to(repo, "HEAD", ResetMode::Hard).unwrap();
+        assert!(read_file_diff(repo, "a.txt", false).unwrap().hunks.is_empty());
+        let content = std::fs::read_to_string(dir.join("a.txt"))
+            .unwrap()
+            .replace("\r\n", "\n");
+        assert_eq!(content, "one\n");
 
         let _ = std::fs::remove_dir_all(&dir);
     }

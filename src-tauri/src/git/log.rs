@@ -21,15 +21,6 @@ pub struct CommitFile {
     pub status: String,
 }
 
-/// 分支树的一行：`graph` 是 git 画出来的前缀（含 `*` / `|` / `\` 等），
-/// 没有提交的是连接线行。
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct GraphRow {
-    pub graph: String,
-    pub commit: Option<CommitSummary>,
-}
-
 pub fn read_log(repo: &str, limit: usize) -> GitResult<Vec<CommitSummary>> {
     let limit = limit.clamp(1, 1000);
     let limit_arg = format!("-n{limit}");
@@ -39,6 +30,8 @@ pub fn read_log(repo: &str, limit: usize) -> GitResult<Vec<CommitSummary>> {
             "log",
             limit_arg.as_str(),
             "--date-order",
+            // 用全名（refs/heads/…、refs/remotes/…）才能准确区分本地/远程/tag。
+            "--decorate=full",
             "--format=%H%x1f%h%x1f%an%x1f%at%x1f%s%x1f%D%x1e",
         ],
         None,
@@ -62,26 +55,6 @@ pub fn read_commit_files(repo: &str, hash: &str) -> GitResult<Vec<CommitFile>> {
         None,
     )?;
     Ok(parse_name_status(&bytes))
-}
-
-pub fn read_graph(repo: &str, limit: usize) -> GitResult<Vec<GraphRow>> {
-    let limit = limit.clamp(1, 1000);
-    let limit_arg = format!("-n{limit}");
-    // %x01 是哨兵：它前面是图形前缀，后面是提交字段。
-    // 只取当前 HEAD 的历史，不再使用 --all。
-    let out = run_git(
-        repo,
-        &[
-            "log",
-            limit_arg.as_str(),
-            "--graph",
-            "--date-order",
-            // 用全名（refs/heads/…、refs/remotes/…）才能准确区分本地/远程/tag。
-            "--decorate=full",
-            "--format=%x01%H%x1f%h%x1f%an%x1f%at%x1f%s%x1f%D",
-        ],
-    )?;
-    Ok(parse_graph(&out))
 }
 
 fn parse_log(text: &str) -> Vec<CommitSummary> {
@@ -129,27 +102,6 @@ fn parse_commit_fields(rest: &str) -> Option<CommitSummary> {
         subject: fields.next().unwrap_or_default().to_string(),
         refs: fields.next().unwrap_or_default().to_string(),
     })
-}
-
-fn parse_graph(text: &str) -> Vec<GraphRow> {
-    let mut rows = Vec::new();
-    for line in text.lines() {
-        if line.is_empty() {
-            continue;
-        }
-        match line.split_once('\x01') {
-            Some((graph, rest)) => rows.push(GraphRow {
-                graph: graph.to_string(),
-                commit: parse_commit_fields(rest),
-            }),
-            // 纯连接线行，例如 "| |"、"|/"
-            None => rows.push(GraphRow {
-                graph: line.to_string(),
-                commit: None,
-            }),
-        }
-    }
-    rows
 }
 
 fn parse_name_status(bytes: &[u8]) -> Vec<CommitFile> {
@@ -205,28 +157,6 @@ def456\x1fdef\x1f李四\x1f1729000000\x1f初始化\x1f\x1e\n";
         assert_eq!(commits[0].subject, "修复登录问题");
         assert_eq!(commits[0].refs, "HEAD -> main");
         assert!(commits[1].refs.is_empty());
-    }
-
-    #[test]
-    fn parses_graph_rows() {
-        let raw = "* \x01abc\x1fabc\x1f张三\x1f1730000000\x1ffeature work\x1fHEAD -> feature\n\
-| * \x01def\x1fdef\x1f李四\x1f1729000000\x1fmain work\x1fmain\n\
-|/\n\
-* \x01base\x1fbase\x1f王五\x1f1728000000\x1fbase\x1f\n";
-
-        let rows = parse_graph(raw);
-        assert_eq!(rows.len(), 4);
-
-        assert_eq!(rows[0].graph, "* ");
-        assert_eq!(rows[0].commit.as_ref().unwrap().subject, "feature work");
-
-        assert_eq!(rows[1].graph, "| * ");
-        assert_eq!(rows[1].commit.as_ref().unwrap().subject, "main work");
-
-        assert_eq!(rows[2].graph, "|/");
-        assert!(rows[2].commit.is_none());
-
-        assert_eq!(rows[3].commit.as_ref().unwrap().subject, "base");
     }
 
     #[test]

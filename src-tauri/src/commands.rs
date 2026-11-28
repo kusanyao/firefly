@@ -10,9 +10,9 @@ use crate::git::branch::{
 };
 use crate::git::diff::{read_commit_file_diff, read_file_diff, FileDiff, LineRef};
 use crate::git::log::{
-    read_all_commits, read_commit_files, read_graph, read_log, CommitFile, CommitSummary, GraphRow,
+    read_all_commits, read_commit_files, read_log, CommitFile, CommitSummary,
 };
-use crate::git::ops::{self, CommitResult};
+use crate::git::ops::{self, CommitResult, ResetMode};
 use crate::git::status::{read_repo_root, read_status, RepoStatus};
 use crate::state::AppState;
 use crate::watcher;
@@ -208,11 +208,6 @@ pub fn all_commits(repo: String, limit: Option<usize>) -> Result<Vec<CommitSumma
 }
 
 #[tauri::command(async)]
-pub fn repo_graph(repo: String, limit: Option<usize>) -> Result<Vec<GraphRow>, AppError> {
-    Ok(read_graph(&repo, limit.unwrap_or(100))?)
-}
-
-#[tauri::command(async)]
 pub fn commit_files(repo: String, hash: String) -> Result<Vec<CommitFile>, AppError> {
     Ok(read_commit_files(&repo, &hash)?)
 }
@@ -238,4 +233,9 @@ pub fn commit(repo: String, message: String, amend: bool) -> Result<CommitResult
         return Err(AppError::new("invalid_input", "提交信息不能为空"));
     }
     Ok(ops::commit(&repo, &message, amend)?)
+}
+
+#[tauri::command(async)]
+pub fn reset_to(repo: String, hash: String, mode: ResetMode) -> Result<(), AppError> {
+    Ok(ops::reset_to(&repo, &hash, mode)?)
 }

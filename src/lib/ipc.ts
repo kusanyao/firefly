@@ -7,12 +7,12 @@ import type {
   CommitResult,
   CommitSummary,
   FileDiff,
-  GraphRow,
   LineRef,
   MergeOutcome,
   RemoteBranch,
   RepoInfo,
   RepoStatus,
+  ResetMode,
 } from "../types";
 
 function toAppError(error: unknown): AppError {
@@ -65,6 +65,8 @@ export const ipc = {
 
   commit: (repo: string, message: string, amend: boolean) =>
     call<CommitResult>("commit", { repo, message, amend }),
+  resetTo: (repo: string, hash: string, mode: ResetMode) =>
+    call<void>("reset_to", { repo, hash, mode }),
 
   repoBranches: (repo: string) => call<BranchInfo[]>("repo_branches", { repo }),
   repoRemoteBranches: (repo: string) =>
@@ -91,7 +93,6 @@ export const ipc = {
   repoLog: (repo: string, limit = 100) => call<CommitSummary[]>("repo_log", { repo, limit }),
   allCommits: (repo: string, limit = 100) =>
     call<CommitSummary[]>("all_commits", { repo, limit }),
-  repoGraph: (repo: string, limit = 100) => call<GraphRow[]>("repo_graph", { repo, limit }),
   commitFiles: (repo: string, hash: string) => call<CommitFile[]>("commit_files", { repo, hash }),
   commitDiff: (repo: string, hash: string, path: string) =>
     call<FileDiff>("commit_diff", { repo, hash, path }),

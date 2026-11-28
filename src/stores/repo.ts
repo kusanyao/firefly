@@ -6,10 +6,10 @@ import type {
   CommitFile,
   CommitSummary,
   FileDiff,
-  GraphRow,
   LineRef,
   RemoteBranch,
   RepoStatus,
+  ResetMode,
 } from "../types";
 
 export type ViewMode = "changes" | "history";
@@ -39,7 +39,6 @@ interface RepoStore {
   syncing: boolean;
 
   view: ViewMode;
-  graph: GraphRow[];
   commits: CommitSummary[];
   historyLoading: boolean;
   selectedCommit: CommitSummary | null;
@@ -74,6 +73,7 @@ interface RepoStore {
   abortRebase: () => Promise<void>;
   cherryPick: (hash: string) => Promise<boolean>;
   abortCherryPick: () => Promise<void>;
+  resetTo: (hash: string, mode: ResetMode) => Promise<boolean>;
   setView: (view: ViewMode) => void;
   loadHistory: () => Promise<void>;
   selectCommit: (commit: CommitSummary) => Promise<void>;
@@ -93,7 +93,6 @@ export const useRepo = create<RepoStore>((set, get) => {
   };
 
   const resetHistory = {
-    graph: [] as GraphRow[],
     commits: [] as CommitSummary[],
     selectedCommit: null,
     commitFiles: [] as CommitFile[],
@@ -121,7 +120,6 @@ export const useRepo = create<RepoStore>((set, get) => {
     syncing: false,
 
     view: "changes",
-    graph: [],
     commits: [],
     historyLoading: false,
     selectedCommit: null,
@@ -575,6 +573,27 @@ export const useRepo = create<RepoStore>((set, get) => {
       }
     },
 
+    resetTo: async (hash, mode) => {
+      const { repo } = get();
+      if (!repo) return false;
+      try {
+        set({ error: null });
+        await ipc.resetTo(repo, hash, mode);
+        // HEAD 变了：工作区、分支、历史都要重新读，历史页会自动选中新的 HEAD。
+        set({ selection: null, diff: null, ...resetHistory });
+        const label = mode === "soft" ? "软重置" : mode === "mixed" ? "混合重置" : "硬重置";
+        showNotice(`已${label}到 ${hash.slice(0, 7)}`);
+        await get().refresh();
+        await get().loadBranches();
+        await get().loadHistory();
+        return true;
+      } catch (error) {
+        set({ error: error as AppError });
+        await get().refresh();
+        return false;
+      }
+    },
+
     setView: (view) => {
       set({ view });
       // 每次进入历史页都重新加载，避免切分支/外部提交后看到旧数据。
@@ -588,9 +607,8 @@ export const useRepo = create<RepoStore>((set, get) => {
       if (!repo) return;
       set({ historyLoading: true });
       try {
-        const rows = await ipc.repoGraph(repo, 100);
-        const commits = rows.flatMap((row) => (row.commit ? [row.commit] : []));
-        set({ graph: rows, commits, historyLoading: false });
+        const commits = await ipc.repoLog(repo, 100);
+        set({ commits, historyLoading: false });
 
         const current = get().selectedCommit;
         const keep = current ? commits.find((item) => item.hash === current.hash) : undefined;

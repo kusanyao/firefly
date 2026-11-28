@@ -1,28 +1,35 @@
 :root {
-  --bg: #0e1014;
-  --panel: #13161d;
-  --panel-2: #181c25;
-  --panel-3: #1e2330;
-  --border: #262b38;
-  --border-strong: #343b4d;
-  --fg: #e7e9ee;
-  --muted: #8b93a7;
-  --faint: #5b6274;
+  /* 默认纯黑：接近终端的高对比配色 */
+  --bg: #000000;
+  --panel: #070707;
+  --panel-2: #0e0e0e;
+  --panel-3: #131313;
+  --border: #1f1f1f;
+  --border-strong: #303030;
+  --border-hover: #454545;
+  --fg: #e6e6e6;
+  --muted: #a1a1a1;
+  --faint: #787878;
   --accent: #3ddc97;
   --accent-strong: #2fbf82;
   --accent-soft: rgba(61, 220, 151, 0.12);
+  --accent-border: rgba(61, 220, 151, 0.3);
+  --accent-fg: #0b1a13;
   --danger: #f87171;
   --danger-soft: rgba(248, 113, 113, 0.12);
   --warn: #fbbf24;
   --info: #60a5fa;
-  --input: #0f1218;
-  --hover: rgba(255, 255, 255, 0.055);
-  /* 选中态用中性色，避免和分支 lane 的配色混淆 */
-  --selected: rgba(255, 255, 255, 0.075);
-  --selected-bar: rgba(231, 233, 238, 0.85);
-  --shadow: 0 18px 60px rgba(0, 0, 0, 0.5);
-  --diff-add-bg: rgba(61, 220, 151, 0.1);
-  --diff-del-bg: rgba(248, 113, 113, 0.1);
+  --input: #000000;
+  --hover: rgba(230, 230, 230, 0.06);
+  /* 选中态用中性色，避免抢走 diff 增删色的注意力 */
+  --selected: rgba(230, 230, 230, 0.085);
+  --selected-bar: rgba(230, 230, 230, 0.85);
+  --shadow: 0 18px 60px rgba(0, 0, 0, 0.6);
+  --gutter: rgba(230, 230, 230, 0.03);
+  --diff-add-bg: rgba(61, 220, 151, 0.16);
+  --diff-del-bg: rgba(248, 113, 113, 0.16);
+  --diff-add-fg: #7ce9b9;
+  --diff-del-fg: #f9a3a3;
 }
 
 * {
@@ -75,7 +82,7 @@ body {
 .btn-primary {
   background: var(--accent);
   border-color: var(--accent);
-  color: #0b1a13;
+  color: var(--accent-fg);
   font-weight: 600;
 }
 
@@ -497,6 +504,64 @@ body {
   margin-top: 16px;
 }
 
+/* 重置的三种模式：竖排三块，点哪块就用哪种 */
+.reset-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.reset-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--panel-3);
+  color: var(--fg);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.reset-option:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.reset-option.danger:hover {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+}
+
+.reset-option-title {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.reset-flag {
+  font-family: "Cascadia Mono", Consolas, "JetBrains Mono", monospace;
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--faint);
+}
+
+.reset-option-desc {
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.reset-option.danger:hover .reset-option-desc {
+  color: var(--danger);
+}
+
 .cherry-modal {
   width: 620px;
   max-width: 92vw;
@@ -609,14 +674,47 @@ body {
   display: flex;
 }
 
-.change-list {
-  width: 300px;
+/* ---------- 侧栏宽度拖拽（改动页 / 历史页共用） ---------- */
+
+/* 两页的左栏：列表在上、操作区在下，宽度整体拖动 */
+.side-column {
+  position: relative;
   flex: none;
-  border-right: 1px solid var(--border);
   display: flex;
   flex-direction: column;
   min-height: 0;
+  border-right: 1px solid var(--border);
   background: var(--panel);
+}
+
+/* 压在分隔线上的把手，比 1px 边框宽，好抓 */
+.resize-handle {
+  position: absolute;
+  top: 0;
+  right: -4px;
+  bottom: 0;
+  width: 8px;
+  z-index: 6;
+  cursor: col-resize;
+}
+
+.resize-handle:hover,
+body.resizing .resize-handle {
+  background: var(--accent-soft);
+  box-shadow: inset 1px 0 0 var(--accent);
+}
+
+/* 拖动期间全局锁定光标、禁止选中文字，否则会顺手选中列表内容 */
+body.resizing * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+
+.change-list {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
 }
 
 .section {
@@ -796,7 +894,7 @@ body {
 
 .tag-staged {
   color: var(--accent);
-  border-color: rgba(61, 220, 151, 0.35);
+  border-color: var(--accent-border);
   background: var(--accent-soft);
 }
 
@@ -876,10 +974,12 @@ body {
 
 .diff-line.add {
   background: var(--diff-add-bg);
+  color: var(--diff-add-fg);
 }
 
 .diff-line.del {
   background: var(--diff-del-bg);
+  color: var(--diff-del-fg);
 }
 
 .diff-line.nonewline {
@@ -914,7 +1014,7 @@ body {
   padding-right: 8px;
   text-align: right;
   color: var(--faint);
-  background: rgba(255, 255, 255, 0.02);
+  background: var(--gutter);
   user-select: none;
 }
 
@@ -945,13 +1045,24 @@ body {
 }
 
 .commit-list {
-  width: 340px;
-  flex: none;
-  border-right: 1px solid var(--border);
+  flex: 1;
   display: flex;
   flex-direction: column;
   min-height: 0;
-  background: var(--panel);
+}
+
+/* 历史页左栏底部的操作条 */
+.history-actions {
+  flex: none;
+  display: flex;
+  gap: 8px;
+  padding: 8px 10px;
+  border-top: 1px solid var(--border);
+}
+
+.history-actions .btn {
+  flex: 1;
+  justify-content: center;
 }
 
 .commit-body {
@@ -974,58 +1085,13 @@ body {
 }
 
 .commit-row.selected .commit-subject {
-  color: #ffffff;
+  color: var(--fg);
 }
 
 .commit-main {
   flex: 1;
   min-width: 150px;
   padding: 5px 0 6px;
-}
-
-.graph-col {
-  position: relative;
-  flex: none;
-  align-self: stretch;
-  white-space: pre;
-  overflow: hidden;
-  font-family: "Cascadia Mono", Consolas, "JetBrains Mono", monospace;
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--muted);
-  user-select: none;
-}
-
-.graph-text {
-  display: block;
-}
-
-/* 贯穿整行高度的 lane 竖线，bottom 多出 1px 用来盖住行间边框。 */
-.lane-line {
-  position: absolute;
-  top: 0;
-  bottom: -1px;
-  width: 1.5px;
-  border-radius: 1px;
-  opacity: 0.85;
-  /* left 指向 lane 中心，用位移把线本身也居中，和斜线端点严格重合 */
-  transform: translateX(-50%);
-}
-
-.lane-diag {
-  position: absolute;
-  top: 0;
-  bottom: -1px;
-  width: 2ch;
-}
-
-.graph-node {
-  font-weight: 700;
-}
-
-.graph-line {
-  display: flex;
-  padding: 0 10px;
 }
 
 .commit-row:hover {
@@ -1086,12 +1152,12 @@ body {
 .ref-branch {
   background: var(--accent-soft);
   color: var(--accent);
-  border: 1px solid rgba(61, 220, 151, 0.3);
+  border: 1px solid var(--accent-border);
 }
 
 .ref-head {
-  background: rgba(61, 220, 151, 0.22);
-  color: #b8ffe0;
+  background: var(--accent);
+  color: var(--accent-fg);
   border: 1px solid var(--accent);
 }
 
@@ -1214,7 +1280,8 @@ body {
 .commit-actions {
   display: flex;
   align-items: center;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 6px 12px;
   font-size: 12px;
 }
 
@@ -1319,6 +1386,89 @@ body {
   font-size: 13px;
 }
 
+/* ---------- 外观面板 ---------- */
+
+.theme-wrap {
+  position: relative;
+  flex: none;
+}
+
+.theme-pop {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  width: 252px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: var(--panel-2);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  box-shadow: var(--shadow);
+  z-index: 60;
+}
+
+.theme-title {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.theme-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.theme-label {
+  flex: none;
+  width: 30px;
+}
+
+.theme-presets {
+  display: flex;
+  gap: 6px;
+}
+
+.theme-preset {
+  width: 32px;
+  height: 24px;
+  border-radius: 5px;
+  border: 1px solid var(--border-strong);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.theme-color {
+  width: 36px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: none;
+  cursor: pointer;
+}
+
+.theme-value {
+  margin-left: auto;
+  font-family: "Cascadia Mono", Consolas, "JetBrains Mono", monospace;
+  font-size: 11px;
+  color: var(--faint);
+}
+
+.theme-range {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--accent);
+}
+
+.theme-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
 /* ---------- 滚动条 ---------- */
 
 ::-webkit-scrollbar {
@@ -1332,7 +1482,7 @@ body {
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #414a60;
+  background: var(--border-hover);
 }
 
 ::-webkit-scrollbar-track {

@@ -18,6 +18,8 @@ pub struct StatusEntry {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RepoStatus {
+    /// 当前 HEAD 指向的提交；初始仓库里没有提交时为空。
+    pub head: Option<String>,
     pub branch: Option<String>,
     pub upstream: Option<String>,
     pub ahead: u32,
@@ -34,7 +36,18 @@ pub struct RepoStatus {
 }
 
 pub fn read_status(repo: &str) -> GitResult<RepoStatus> {
-    let output = run_git(repo, &["status", "--porcelain=v2", "--branch", "-z"])?;
+    // --untracked-files=all：默认的 normal 模式会把整个未跟踪目录折叠成一条
+    // `? newdir/`，界面上就只看到一个目录、点进去也没有文件可以暂存。
+    let output = run_git(
+        repo,
+        &[
+            "status",
+            "--porcelain=v2",
+            "--branch",
+            "-z",
+            "--untracked-files=all",
+        ],
+    )?;
     let mut status = parse_status(&output);
 
     // 一次 rev-parse 拿到 git 目录，再直接看状态文件，避免每次刷新多跑两个进程。
@@ -61,6 +74,7 @@ pub fn read_repo_root(repo: &str) -> GitResult<String> {
 
 pub fn parse_status(output: &str) -> RepoStatus {
     let mut status = RepoStatus {
+        head: None,
         branch: None,
         upstream: None,
         ahead: 0,
@@ -86,7 +100,12 @@ pub fn parse_status(output: &str) -> RepoStatus {
                 };
                 let (key, value) = rest.split_once(' ').unwrap_or((rest, ""));
                 match key {
-                    "branch.oid" => status.initial = value == "(initial)",
+                    "branch.oid" => {
+                        status.initial = value == "(initial)";
+                        if !status.initial && !value.is_empty() {
+                            status.head = Some(value.to_string());
+                        }
+                    }
                     "branch.head" => {
                         if value == "(detached)" {
                             status.detached = true;
@@ -183,6 +202,7 @@ mod tests {
 1 M. N... 100644 100644 100644 ccc ddd 中文 文件.md\0\
 ? new file.txt\0";
         let status = parse_status(raw);
+        assert_eq!(status.head.as_deref(), Some("abc123"));
         assert_eq!(status.branch.as_deref(), Some("main"));
         assert_eq!(status.ahead, 2);
         assert_eq!(status.behind, 1);
@@ -208,5 +228,31 @@ mod tests {
         assert_eq!(status.entries[0].path, "new name.txt");
         assert_eq!(status.entries[0].orig_path.as_deref(), Some("old name.txt"));
         assert!(status.entries[0].staged);
+    }
+
+    #[test]
+    fn lists_files_inside_untracked_directories() {
+        let dir = std::env::temp_dir().join(format!("firefly-status-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("newdir/sub")).unwrap();
+
+        let repo = dir.to_str().unwrap();
+        let init = std::process::Command::new("git")
+            .args(["-C", repo, "init", "-q", "-b", "main"])
+            .status()
+            .unwrap();
+        assert!(init.success());
+
+        std::fs::write(dir.join("newdir/a.txt"), "a\n").unwrap();
+        std::fs::write(dir.join("newdir/sub/b.txt"), "b\n").unwrap();
+
+        let status = read_status(repo).unwrap();
+        let paths: Vec<&str> = status.entries.iter().map(|e| e.path.as_str()).collect();
+        // 未跟踪目录不能折叠成 "newdir/"，否则界面上看不到里面的文件。
+        assert!(paths.contains(&"newdir/a.txt"), "entries: {paths:?}");
+        assert!(paths.contains(&"newdir/sub/b.txt"), "entries: {paths:?}");
+        assert!(!paths.contains(&"newdir/"), "entries: {paths:?}");
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
