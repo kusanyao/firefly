@@ -1,3 +1,4 @@
+import { useT } from "../lib/i18n";
 import { CommitList } from "./CommitList";
 import { HistoryActions } from "./HistoryActions";
 import { ResizeHandle, useResizableWidth } from "./ResizeHandle";
@@ -9,12 +10,13 @@ export function HistoryPane() {
     defaultWidth: 340,
     minWidth: 260,
   });
+  const t = useT();
 
   return (
     <div className="side-column" style={{ width: `${width}px` }}>
       <CommitList />
       <HistoryActions />
-      <ResizeHandle handleProps={handleProps} label="调整提交列表宽度" />
+      <ResizeHandle handleProps={handleProps} label={t("history.resizeWidth")} />
     </div>
   );
 }

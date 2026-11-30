@@ -1,4 +1,5 @@
 pub mod branch;
+pub mod conflict;
 pub mod diff;
 pub mod log;
 pub mod ops;

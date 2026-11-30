@@ -7,6 +7,10 @@ pub struct BranchInfo {
     pub name: String,
     pub current: bool,
     pub upstream: Option<String>,
+    /// 分支最后一次提交的时间（unix 秒）；空分支为 0
+    pub last_commit: i64,
+    /// 分支最后一次提交的标题；空分支为空串
+    pub last_subject: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -32,7 +36,7 @@ pub fn read_branches(repo: &str) -> GitResult<Vec<BranchInfo>> {
         repo,
         &[
             "for-each-ref",
-            "--format=%(refname:short)\t%(HEAD)\t%(upstream:short)",
+            "--format=%(refname:short)\t%(HEAD)\t%(upstream:short)\t%(committerdate:unix)\t%(contents:subject)",
             "refs/heads",
         ],
     )?;
@@ -117,14 +121,63 @@ pub fn pull_current(repo: &str) -> GitResult<MergeOutcome> {
     }
 }
 
+/// 推送用的远程：优先 origin，否则取第一个。
+fn push_remote(repo: &str) -> GitResult<String> {
+    let out = run_git(repo, &["remote"])?;
+    let mut first: Option<String> = None;
+    for line in out.lines() {
+        let name = line.trim();
+        if name.is_empty() {
+            continue;
+        }
+        if name == "origin" {
+            return Ok(name.to_string());
+        }
+        if first.is_none() {
+            first = Some(name.to_string());
+        }
+    }
+    first.ok_or_else(|| GitError::new("仓库没有配置远程，无法推送"))
+}
+
+fn has_upstream(repo: &str) -> bool {
+    run_git(
+        repo,
+        &[
+            "rev-parse",
+            "--abbrev-ref",
+            "--symbolic-full-name",
+            "@{upstream}",
+        ],
+    )
+    .is_ok()
+}
+
+/// 推送当前分支。新分支还没有上游时，顺手在远程建出来并建立跟踪关系。
 pub fn push_current(repo: &str) -> GitResult<String> {
-    let output = run_git_output(repo, &["push"], None)?;
+    if run_git(repo, &["symbolic-ref", "--quiet", "--short", "HEAD"]).is_err() {
+        return Err(GitError::new("当前处于游离 HEAD，先切到一个分支再推送"));
+    }
+
+    let created_upstream = !has_upstream(repo);
+    let mut args: Vec<String> = vec!["push".to_string()];
+    if created_upstream {
+        // HEAD 在远程会被解析成同名分支
+        args.push("--set-upstream".to_string());
+        args.push(push_remote(repo)?);
+        args.push("HEAD".to_string());
+    }
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+
+    let output = run_git_output(repo, &args, None)?;
     let stdout = decode_bytes(&output.stdout);
     let stderr = decode_bytes(&output.stderr);
 
     if output.status.success() {
         let message = format!("{stdout}{stderr}").trim().to_string();
-        Ok(if message.is_empty() {
+        Ok(if created_upstream {
+            "已创建远程分支并建立跟踪".to_string()
+        } else if message.is_empty() {
             "已推送".to_string()
         } else {
             message
@@ -314,6 +367,24 @@ pub fn abort_rebase(repo: &str) -> GitResult<()> {
     Ok(())
 }
 
+/// 删除本地分支。`force` 对应 `git branch -D`（会丢弃未合并的提交）。
+pub fn delete_branch(repo: &str, branch: &str, force: bool) -> GitResult<()> {
+    let branch = branch.trim();
+    if branch.is_empty() || branch.starts_with('-') {
+        return Err(GitError::new("无效的分支名"));
+    }
+
+    if let Ok(current) = run_git(repo, &["symbolic-ref", "--quiet", "--short", "HEAD"]) {
+        if current.trim() == branch {
+            return Err(GitError::new("不能删除当前分支，先切换到别的分支"));
+        }
+    }
+
+    let flag = if force { "-D" } else { "-d" };
+    run_git(repo, &["branch", flag, branch])?;
+    Ok(())
+}
+
 /// 从当前 HEAD 创建并切换到新分支。名字合法性交给 git 校验。
 pub fn create_branch(repo: &str, branch: &str) -> GitResult<()> {
     let branch = branch.trim();
@@ -330,7 +401,8 @@ fn parse_branches(text: &str) -> Vec<BranchInfo> {
         if line.is_empty() {
             continue;
         }
-        let mut fields = line.split('\t');
+        // 用 splitn 限定字段数：提交标题本身可能含制表符，整段留给最后一个字段
+        let mut fields = line.splitn(5, '\t');
         let name = fields.next().unwrap_or_default().trim();
         if name.is_empty() {
             continue;
@@ -338,6 +410,8 @@ fn parse_branches(text: &str) -> Vec<BranchInfo> {
         // 非当前分支时 %(HEAD) 输出的是空格而不是空串
         let head = fields.next().unwrap_or_default().trim();
         let upstream = fields.next().unwrap_or_default().trim();
+        let last_commit = fields.next().unwrap_or_default().trim().parse().unwrap_or(0);
+        let last_subject = fields.next().unwrap_or_default().trim().to_string();
         branches.push(BranchInfo {
             name: name.to_string(),
             current: head == "*",
@@ -346,9 +420,17 @@ fn parse_branches(text: &str) -> Vec<BranchInfo> {
             } else {
                 Some(upstream.to_string())
             },
+            last_commit,
+            last_subject,
         });
     }
-    branches.sort_by(|a, b| b.current.cmp(&a.current).then_with(|| a.name.cmp(&b.name)));
+    // 当前分支置顶，其余按最后提交时间倒序——最近动过的分支通常就是常切的
+    branches.sort_by(|a, b| {
+        b.current
+            .cmp(&a.current)
+            .then_with(|| b.last_commit.cmp(&a.last_commit))
+            .then_with(|| a.name.cmp(&b.name))
+    });
     branches
 }
 
@@ -371,14 +453,132 @@ mod tests {
 
     #[test]
     fn parses_branches_current_first() {
-        let raw = "main\t*\torigin/main\nfeature/login\t \t\n";
+        let raw = "main\t*\torigin/main\t1730000000\t修复登录问题\nfeature/login\t \t\t\t\n\
+alpha\t \t\t1730000500\tadd\ttabbed subject\n";
         let branches = parse_branches(raw);
-        assert_eq!(branches.len(), 2);
+        assert_eq!(branches.len(), 3);
         assert_eq!(branches[0].name, "main");
         assert!(branches[0].current);
         assert_eq!(branches[0].upstream.as_deref(), Some("origin/main"));
-        assert_eq!(branches[1].name, "feature/login");
-        assert!(!branches[1].current);
-        assert!(branches[1].upstream.is_none());
+        assert_eq!(branches[0].last_commit, 1730000000);
+        assert_eq!(branches[0].last_subject, "修复登录问题");
+        // 非当前分支按最后提交时间倒序：alpha 比 feature/login 新
+        assert_eq!(branches[1].name, "alpha");
+        assert_eq!(branches[1].last_commit, 1730000500);
+        // 标题里含制表符也要完整保留
+        assert_eq!(branches[1].last_subject, "add\ttabbed subject");
+        assert_eq!(branches[2].name, "feature/login");
+        assert!(!branches[2].current);
+        assert!(branches[2].upstream.is_none());
+        assert_eq!(branches[2].last_commit, 0);
+        assert_eq!(branches[2].last_subject, "");
+    }
+
+    #[test]
+    fn deletes_branches_respecting_merge_state() {
+        let dir = std::env::temp_dir().join(format!("firefly-branchdel-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let git = |args: &[&str]| {
+            let status = std::process::Command::new("git")
+                .arg("-C")
+                .arg(&dir)
+                .args(["-c", "user.name=T", "-c", "user.email=t@e.com"])
+                .args(args)
+                .status()
+                .unwrap();
+            assert!(status.success(), "git {args:?} failed");
+        };
+
+        let repo = dir.to_str().unwrap();
+        git(&["init", "-q", "-b", "main"]);
+        std::fs::write(dir.join("a.txt"), "one\n").unwrap();
+        git(&["add", "a.txt"]);
+        git(&["commit", "-qm", "base"]);
+
+        // 已合并的分支：普通删除即可
+        git(&["switch", "-qc", "merged"]);
+        git(&["switch", "-q", "main"]);
+
+        // 有未合并提交的分支：普通删除会被 git 拒绝
+        git(&["switch", "-qc", "unmerged"]);
+        std::fs::write(dir.join("b.txt"), "b\n").unwrap();
+        git(&["add", "b.txt"]);
+        git(&["commit", "-qm", "work"]);
+        git(&["switch", "-q", "main"]);
+
+        delete_branch(repo, "merged", false).unwrap();
+        assert!(delete_branch(repo, "unmerged", false).is_err());
+        delete_branch(repo, "unmerged", true).unwrap();
+        assert!(delete_branch(repo, "main", false).is_err(), "当前分支不能删");
+
+        let out = run_git(repo, &["branch", "--format=%(refname:short)"]).unwrap();
+        assert_eq!(out.trim(), "main");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn pushes_new_branch_and_sets_upstream() {
+        let root = std::env::temp_dir().join(format!("firefly-push-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+
+        let bare = root.join("remote.git");
+        let work = root.join("work");
+        std::fs::create_dir_all(&work).unwrap();
+
+        let git = |dir: &std::path::Path, args: &[&str]| {
+            let status = std::process::Command::new("git")
+                .arg("-C")
+                .arg(dir)
+                .args(["-c", "user.name=T", "-c", "user.email=t@e.com"])
+                .args(args)
+                .status()
+                .unwrap();
+            assert!(status.success(), "git {args:?} failed in {dir:?}");
+        };
+
+        let init = std::process::Command::new("git")
+            .args(["init", "--bare", "-q"])
+            .arg(&bare)
+            .status()
+            .unwrap();
+        assert!(init.success());
+
+        let repo = work.to_str().unwrap();
+        git(&work, &["init", "-q", "-b", "main"]);
+        git(&work, &["remote", "add", "origin", bare.to_str().unwrap()]);
+        std::fs::write(work.join("a.txt"), "one\n").unwrap();
+        git(&work, &["add", "a.txt"]);
+        git(&work, &["commit", "-qm", "first"]);
+
+        // 没有上游时推送：应该自动 --set-upstream 并建出远程分支
+        push_current(repo).unwrap();
+        let upstream = run_git(
+            repo,
+            &["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"],
+        )
+        .unwrap();
+        assert_eq!(upstream.trim(), "origin/main");
+
+        // 新建的分支同理
+        git(&work, &["switch", "-qc", "feature"]);
+        std::fs::write(work.join("b.txt"), "b\n").unwrap();
+        git(&work, &["add", "b.txt"]);
+        git(&work, &["commit", "-qm", "second"]);
+        push_current(repo).unwrap();
+        let upstream = run_git(
+            repo,
+            &["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"],
+        )
+        .unwrap();
+        assert_eq!(upstream.trim(), "origin/feature");
+
+        // 已经有上游时走普通 push，仍然成功
+        push_current(repo).unwrap();
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

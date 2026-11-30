@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Palette } from "lucide-react";
+import { useT } from "../lib/i18n";
 import {
   applyTheme,
   DEFAULT_THEME,
@@ -14,6 +15,7 @@ export function ThemePanel() {
   const [open, setOpen] = useState(false);
   const [theme, setTheme] = useState<ThemeSettings>(() => loadTheme());
   const wrapRef = useRef<HTMLDivElement>(null);
+  const t = useT();
 
   const update = (patch: Partial<ThemeSettings>) => {
     const next = { ...theme, ...patch };
@@ -37,7 +39,7 @@ export function ThemePanel() {
     <div className="theme-wrap" ref={wrapRef}>
       <button
         className="icon-btn"
-        title="外观（底色 / 文字颜色 / 亮度）"
+        title={t("theme.button")}
         onClick={() => setOpen((value) => !value)}
       >
         <Palette size={14} />
@@ -45,16 +47,16 @@ export function ThemePanel() {
 
       {open && (
         <div className="theme-pop">
-          <div className="theme-title">外观</div>
+          <div className="theme-title">{t("theme.title")}</div>
 
           <div className="theme-row">
-            <span className="theme-label">预设</span>
+            <span className="theme-label">{t("theme.presets")}</span>
             <div className="theme-presets">
               {THEME_PRESETS.map((preset) => (
                 <button
-                  key={preset.name}
+                  key={preset.id}
                   className="theme-preset"
-                  title={preset.name}
+                  title={t(`preset.${preset.id}`)}
                   style={{ background: preset.bg, color: preset.fg }}
                   onClick={() => update({ bg: preset.bg, fg: preset.fg })}
                 >
@@ -65,7 +67,7 @@ export function ThemePanel() {
           </div>
 
           <label className="theme-row">
-            <span className="theme-label">底色</span>
+            <span className="theme-label">{t("theme.bg")}</span>
             <input
               type="color"
               className="theme-color"
@@ -76,7 +78,7 @@ export function ThemePanel() {
           </label>
 
           <label className="theme-row">
-            <span className="theme-label">文字</span>
+            <span className="theme-label">{t("theme.fg")}</span>
             <input
               type="color"
               className="theme-color"
@@ -87,7 +89,7 @@ export function ThemePanel() {
           </label>
 
           <label className="theme-row">
-            <span className="theme-label">亮度</span>
+            <span className="theme-label">{t("theme.brightness")}</span>
             <input
               type="range"
               className="theme-range"
@@ -104,7 +106,7 @@ export function ThemePanel() {
 
           <div className="theme-actions">
             <button className="btn btn-sm" onClick={() => update({ ...DEFAULT_THEME })}>
-              恢复默认
+              {t("theme.reset")}
             </button>
           </div>
         </div>

@@ -3,10 +3,16 @@ use crate::git::branch::{
     abort_cherry_pick as abort_cherry_pick_impl, abort_merge as abort_merge_impl,
     abort_rebase as abort_rebase_impl, checkout_branch as switch_branch,
     checkout_remote_branch as checkout_remote_impl, cherry_pick as cherry_pick_impl,
-    create_branch as create_branch_impl, fetch_remotes as fetch_remotes_impl,
+    create_branch as create_branch_impl, delete_branch as delete_branch_impl,
+    fetch_remotes as fetch_remotes_impl,
     merge_branch as merge_branch_impl, pull_current as pull_current_impl,
     push_current as push_current_impl, read_branches, read_remote_branches,
     rebase_branch as rebase_branch_impl, BranchInfo, MergeOutcome, RemoteBranch,
+};
+use crate::git::conflict::{
+    mark_resolved as mark_resolved_impl, read_conflict,
+    resolve_conflict_block as resolve_conflict_block_impl,
+    take_conflict_side as take_conflict_side_impl, ConflictFile,
 };
 use crate::git::diff::{read_commit_file_diff, read_file_diff, FileDiff, LineRef};
 use crate::git::log::{
@@ -168,6 +174,11 @@ pub fn create_branch(repo: String, branch: String) -> Result<(), AppError> {
 }
 
 #[tauri::command(async)]
+pub fn delete_branch(repo: String, branch: String, force: bool) -> Result<(), AppError> {
+    Ok(delete_branch_impl(&repo, &branch, force)?)
+}
+
+#[tauri::command(async)]
 pub fn merge_branch(repo: String, branch: String) -> Result<MergeOutcome, AppError> {
     Ok(merge_branch_impl(&repo, &branch)?)
 }
@@ -215,6 +226,35 @@ pub fn commit_files(repo: String, hash: String) -> Result<Vec<CommitFile>, AppEr
 #[tauri::command(async)]
 pub fn commit_diff(repo: String, hash: String, path: String) -> Result<FileDiff, AppError> {
     Ok(read_commit_file_diff(&repo, &hash, &path)?)
+}
+
+#[tauri::command(async)]
+pub fn repo_conflict(repo: String, path: String) -> Result<ConflictFile, AppError> {
+    Ok(read_conflict(&repo, &path)?)
+}
+
+#[tauri::command(async)]
+pub fn resolve_conflict_block(
+    repo: String,
+    path: String,
+    block: usize,
+    side: String,
+) -> Result<ConflictFile, AppError> {
+    Ok(resolve_conflict_block_impl(&repo, &path, block, &side)?)
+}
+
+#[tauri::command(async)]
+pub fn take_conflict_side(
+    repo: String,
+    path: String,
+    side: String,
+) -> Result<ConflictFile, AppError> {
+    Ok(take_conflict_side_impl(&repo, &path, &side)?)
+}
+
+#[tauri::command(async)]
+pub fn mark_conflict_resolved(repo: String, path: String) -> Result<ConflictFile, AppError> {
+    Ok(mark_resolved_impl(&repo, &path)?)
 }
 
 #[tauri::command(async)]

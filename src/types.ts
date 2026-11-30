@@ -73,10 +73,42 @@ export interface CommitResult {
 
 export type ResetMode = "soft" | "mixed" | "hard";
 
+export type ConflictSide = "ours" | "theirs" | "both";
+
+export interface ConflictBlock {
+  index: number;
+  oursLabel: string;
+  theirsLabel: string;
+  ours: string[];
+  theirs: string[];
+  base: string[];
+}
+
+export interface ConflictSegment {
+  kind: "context" | "block";
+  lines: string[];
+  block: ConflictBlock | null;
+}
+
+export interface ConflictFile {
+  path: string;
+  binary: boolean;
+  /** 修改/删除冲突：工作区里没有这个文件 */
+  missing: boolean;
+  tooLarge: boolean;
+  segments: ConflictSegment[];
+  /** 还没解决的冲突块数量 */
+  unresolved: number;
+}
+
 export interface BranchInfo {
   name: string;
   current: boolean;
   upstream: string | null;
+  /** 分支最后一次提交的时间（unix 秒），空分支为 0 */
+  lastCommit: number;
+  /** 分支最后一次提交的标题，空分支为空串 */
+  lastSubject: string;
 }
 
 export interface RemoteBranch {

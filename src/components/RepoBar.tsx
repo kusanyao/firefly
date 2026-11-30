@@ -6,6 +6,7 @@ import {
   Check,
   Cherry,
   ChevronDown,
+  CircleHelp,
   Cloud,
   FolderOpen,
   GitBranch,
@@ -13,9 +14,13 @@ import {
   GitPullRequestArrow,
   Plus,
   RefreshCw,
+  Trash2,
 } from "lucide-react";
+import { formatWhen } from "../lib/format";
+import { useT } from "../lib/i18n";
 import { useRepo } from "../stores/repo";
 import type { RemoteBranch } from "../types";
+import { AboutDialog } from "./AboutDialog";
 import { CherryPicker } from "./CherryPicker";
 import { ThemePanel } from "./ThemePanel";
 
@@ -33,6 +38,7 @@ export function RepoBar() {
   const branchesLoading = useRepo((s) => s.branchesLoading);
   const fetching = useRepo((s) => s.fetching);
   const syncing = useRepo((s) => s.syncing);
+  const t = useT();
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -44,7 +50,9 @@ export function RepoBar() {
   const [pendingAbort, setPendingAbort] = useState<
     null | "merge" | "rebase" | "cherry-pick"
   >(null);
+  const [pendingDelete, setPendingDelete] = useState<string | null>(null);
   const [cherryOpen, setCherryOpen] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
   const closeMenu = () => {
@@ -70,7 +78,7 @@ export function RepoBar() {
       const selected = await open({
         directory: true,
         multiple: false,
-        title: "选择 Git 仓库",
+        title: t("repo.pickTitle"),
       });
       if (typeof selected === "string") {
         void useRepo.getState().openRepo(selected);
@@ -165,6 +173,12 @@ export function RepoBar() {
     if (name) void useRepo.getState().rebaseBranch(name);
   };
 
+  const confirmDelete = (force: boolean) => {
+    const name = pendingDelete;
+    setPendingDelete(null);
+    if (name) void useRepo.getState().deleteBranch(name, force);
+  };
+
   const confirmAbort = () => {
     const action = pendingAbort;
     setPendingAbort(null);
@@ -175,7 +189,7 @@ export function RepoBar() {
 
   const branch = status
     ? status.detached
-      ? "游离 HEAD"
+      ? t("branch.detached")
       : (status.branch ?? "—")
     : "";
   const ahead = status?.ahead ?? 0;
@@ -197,12 +211,17 @@ export function RepoBar() {
     <header className="repo-bar">
       <button className="btn" onClick={() => void pickRepo()} disabled={busy}>
         <FolderOpen size={14} />
-        打开仓库
+        {t("repo.open")}
       </button>
 
       {recent.length > 0 && (
-        <select className="select recent-select" value="" onChange={openRecent} title="最近打开">
-          <option value="">最近…</option>
+        <select
+          className="select recent-select"
+          value=""
+          onChange={openRecent}
+          title={t("repo.recentTitle")}
+        >
+          <option value="">{t("repo.recent")}</option>
           {recent.map((path) => (
             <option key={path} value={path}>
               {path}
@@ -212,12 +231,12 @@ export function RepoBar() {
       )}
 
       <div className="repo-path" title={repo ?? undefined}>
-        {repo ?? "未打开仓库"}
+        {repo ?? t("repo.none")}
       </div>
 
       {status && (
         <div className="branch-wrap" ref={menuRef}>
-          <button className="branch-btn" onClick={toggleMenu} title="分支">
+          <button className="branch-btn" onClick={toggleMenu} title={t("branch.title")}>
             <GitBranch size={13} />
             <span className="branch-label">{branch}</span>
             <ChevronDown size={12} />
@@ -232,7 +251,11 @@ export function RepoBar() {
               ) : (
                 <Cherry size={11} />
               )}
-              {merging ? "合并中" : rebasing ? "变基中" : "遴选中"}
+              {merging
+                ? t("branch.merging")
+                : rebasing
+                  ? t("branch.rebasing")
+                  : t("branch.cherryPicking")}
               <button
                 className="merge-abort"
                 onClick={() =>
@@ -241,7 +264,7 @@ export function RepoBar() {
                   )
                 }
               >
-                中止
+                {t("branch.abort")}
               </button>
             </span>
           )}
@@ -257,11 +280,12 @@ export function RepoBar() {
             <div className="branch-menu">
               <div className="branch-menu-head">
                 <span>
-                  切换分支 {branchesLoading && <span className="muted">加载中…</span>}
+                  {t("branch.switch")}{" "}
+                  {branchesLoading && <span className="muted">{t("common.loading")}</span>}
                 </span>
                 <button
                   className="icon-btn branch-fetch"
-                  title="抓取远程更新（git fetch --all --prune）"
+                  title={t("branch.fetch")}
                   disabled={fetching}
                   onClick={() => void useRepo.getState().fetchRemotes()}
                 >
@@ -273,7 +297,7 @@ export function RepoBar() {
                   autoFocus
                   className="branch-input"
                   value={query}
-                  placeholder="搜索分支…"
+                  placeholder={t("branch.search")}
                   onChange={(event) => setQuery(event.target.value)}
                   onKeyDown={(event) => {
                     if (event.key === "Escape") {
@@ -285,6 +309,11 @@ export function RepoBar() {
               </div>
 
               <div className="branch-menu-list">
+                {keyword && (
+                  <div className="branch-subhead">
+                    {t("branch.local", { count: filteredBranches.length })}
+                  </div>
+                )}
                 {filteredBranches.map((item) => (
                   <div
                     key={item.name}
@@ -293,18 +322,30 @@ export function RepoBar() {
                     <button
                       className="branch-pick"
                       onClick={() => chooseBranch(item.name, item.current)}
+                      title={
+                        item.upstream
+                          ? t("branch.upstreamTitle", { upstream: item.upstream })
+                          : undefined
+                      }
                     >
                       <span className="branch-check">
                         {item.current ? <Check size={12} /> : null}
                       </span>
-                      <span className="branch-item-name">{item.name}</span>
-                      {item.upstream && <span className="branch-upstream">{item.upstream}</span>}
+                      <span className="branch-name-col">
+                        <span className="branch-item-name">{item.name}</span>
+                        {item.lastSubject && (
+                          <span className="branch-subject">{item.lastSubject}</span>
+                        )}
+                      </span>
+                      {item.lastCommit > 0 && (
+                        <span className="branch-when">{formatWhen(item.lastCommit)}</span>
+                      )}
                     </button>
                     {!item.current && !merging && !rebasing && !cherryPicking && (
                       <>
                         <button
                           className="branch-action"
-                          title={`合并到 ${branch}`}
+                          title={t("branch.mergeTo", { branch })}
                           onClick={(event) => {
                             event.stopPropagation();
                             chooseMerge(item.name);
@@ -314,7 +355,7 @@ export function RepoBar() {
                         </button>
                         <button
                           className="branch-action"
-                          title={`变基到 ${branch}`}
+                          title={t("branch.rebaseOnto", { branch })}
                           onClick={(event) => {
                             event.stopPropagation();
                             chooseRebase(item.name);
@@ -322,28 +363,47 @@ export function RepoBar() {
                         >
                           <GitPullRequestArrow size={12} />
                         </button>
+                        <button
+                          className="branch-action danger"
+                          title={t("branch.delete", { name: item.name })}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            setPendingDelete(item.name);
+                          }}
+                        >
+                          <Trash2 size={12} />
+                        </button>
                       </>
                     )}
                   </div>
                 ))}
                 {!keyword && !branchesLoading && branches.length === 0 && (
-                  <div className="branch-empty">没有本地分支</div>
+                  <div className="branch-empty">{t("branch.noLocal")}</div>
+                )}
+                {keyword && filteredBranches.length === 0 && filteredRemotes.length > 0 && (
+                  <div className="branch-empty">{t("branch.noMatchLocal")}</div>
                 )}
 
                 {filteredRemotes.length > 0 && (
                   <>
-                    <div className="branch-subhead">远程分支</div>
+                    <div className="branch-subhead">
+                      {keyword
+                        ? t("branch.remoteCount", { count: filteredRemotes.length })
+                        : t("branch.remote")}
+                    </div>
                     {filteredRemotes.map((item) => (
                       <div key={item.name} className="branch-item">
                         <button
                           className="branch-pick"
                           onClick={() => chooseRemote(item)}
-                          title={`检出为本地分支 ${item.branch}`}
+                          title={t("branch.checkoutRemote", { branch: item.branch })}
                         >
                           <span className="branch-check">
                             <Cloud size={11} />
                           </span>
-                          <span className="branch-item-name">{item.name}</span>
+                          <span className="branch-name-col">
+                            <span className="branch-item-name">{item.name}</span>
+                          </span>
                         </button>
                       </div>
                     ))}
@@ -351,7 +411,7 @@ export function RepoBar() {
                 )}
 
                 {keyword && filteredBranches.length === 0 && filteredRemotes.length === 0 && (
-                  <div className="branch-empty">没有匹配的分支</div>
+                  <div className="branch-empty">{t("branch.noMatch")}</div>
                 )}
               </div>
 
@@ -363,7 +423,7 @@ export function RepoBar() {
                 }}
               >
                 <Cherry size={12} />
-                遴选提交…
+                {t("branch.pickCommits")}
               </button>
 
               {creating ? (
@@ -372,7 +432,7 @@ export function RepoBar() {
                     autoFocus
                     className="branch-input"
                     value={newName}
-                    placeholder="新分支名，回车创建"
+                    placeholder={t("branch.newName")}
                     onChange={(event) => setNewName(event.target.value)}
                     onKeyDown={(event) => {
                       if (event.key === "Enter") {
@@ -398,7 +458,7 @@ export function RepoBar() {
                   }}
                 >
                   <Plus size={12} />
-                  新建分支
+                  {t("branch.newBranch")}
                 </button>
               )}
             </div>
@@ -410,7 +470,11 @@ export function RepoBar() {
         <>
           <button
             className="icon-btn"
-            title={status.upstream ? `拉取 ${status.upstream}` : "当前分支没有上游分支"}
+            title={
+              status.upstream
+                ? t("sync.pull", { upstream: status.upstream })
+                : t("sync.pullNone")
+            }
             disabled={
               !status.upstream || syncing || merging || rebasing || cherryPicking
             }
@@ -420,9 +484,20 @@ export function RepoBar() {
           </button>
           <button
             className="icon-btn"
-            title={status.upstream ? `推送 ${status.upstream}` : "当前分支没有上游分支"}
+            title={
+              status.detached
+                ? t("sync.pushDetached")
+                : status.upstream
+                  ? t("sync.push", { upstream: status.upstream })
+                  : t("sync.pushNew")
+            }
             disabled={
-              !status.upstream || syncing || merging || rebasing || cherryPicking
+              syncing ||
+              merging ||
+              rebasing ||
+              cherryPicking ||
+              status.detached ||
+              status.initial
             }
             onClick={() => void useRepo.getState().pushChanges()}
           >
@@ -435,7 +510,15 @@ export function RepoBar() {
 
       <button
         className="icon-btn"
-        title="刷新 (F5)"
+        title={t("about.button")}
+        onClick={() => setAboutOpen(true)}
+      >
+        <CircleHelp size={14} />
+      </button>
+
+      <button
+        className="icon-btn"
+        title={t("sync.refresh")}
         onClick={() => void useRepo.getState().refresh()}
         disabled={!repo}
       >
@@ -447,19 +530,24 @@ export function RepoBar() {
           <div className="modal" onMouseDown={(event) => event.stopPropagation()}>
             <div className="modal-title">
               {pendingSwitch.kind === "local"
-                ? `切换到 ${pendingSwitch.name}`
-                : `检出远程分支 ${pendingSwitch.remote}/${pendingSwitch.branch}`}
+                ? t("modal.switch.title", { name: pendingSwitch.name })
+                : t("modal.checkout.title", {
+                    remote: pendingSwitch.remote,
+                    branch: pendingSwitch.branch,
+                  })}
             </div>
             <div className="modal-body">
-              当前工作区还有未提交的改动。出现冲突时 git 会拒绝切换；不冲突的话，改动会被带到目标分支。
-              {pendingSwitch.kind === "remote" ? " 检出会创建同名的本地跟踪分支。" : ""}
+              {t("modal.switch.body")}
+              {pendingSwitch.kind === "remote" ? t("modal.checkout.append") : ""}
             </div>
             <div className="modal-actions">
               <button className="btn" onClick={() => setPendingSwitch(null)}>
-                取消
+                {t("common.cancel")}
               </button>
               <button className="btn btn-primary" onClick={confirmSwitch}>
-                {pendingSwitch.kind === "local" ? "仍然切换" : "仍然检出"}
+                {pendingSwitch.kind === "local"
+                  ? t("modal.switch.confirm")
+                  : t("modal.checkout.confirm")}
               </button>
             </div>
           </div>
@@ -470,19 +558,52 @@ export function RepoBar() {
         <div className="modal-backdrop" onMouseDown={() => setPendingMerge(null)}>
           <div className="modal" onMouseDown={(event) => event.stopPropagation()}>
             <div className="modal-title">
-              将 {pendingMerge} 合并到 {branch}
+              {t("modal.merge.title", { name: pendingMerge, branch })}
             </div>
             <div className="modal-body">
-              能快进时会直接快进，否则创建合并提交。
-              {dirty ? " 当前工作区有未提交改动，git 可能拒绝合并，或把改动带入合并结果。" : ""}
-              {" "}出现冲突时会停在合并状态，之后可以中止。
+              {t("modal.merge.body")}
+              {dirty ? t("modal.merge.dirty") : ""}
+              {t("modal.merge.append")}
             </div>
             <div className="modal-actions">
               <button className="btn" onClick={() => setPendingMerge(null)}>
-                取消
+                {t("common.cancel")}
               </button>
               <button className="btn btn-primary" onClick={confirmMerge}>
-                合并
+                {t("modal.merge.confirm")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {pendingDelete && (
+        <div className="modal-backdrop" onMouseDown={() => setPendingDelete(null)}>
+          <div className="modal" onMouseDown={(event) => event.stopPropagation()}>
+            <div className="modal-title">
+              {t("modal.delete.title", { name: pendingDelete })}
+            </div>
+            <div className="modal-body">
+              <p className="modal-p">
+                <strong>{t("modal.delete.p1Strong")}</strong>
+                <code>git branch -d</code>
+                {t("modal.delete.p1")}
+              </p>
+              <p className="modal-p">
+                <strong>{t("modal.delete.p2Strong")}</strong>
+                <code>git branch -D</code>
+                {t("modal.delete.p2")}
+              </p>
+            </div>
+            <div className="modal-actions">
+              <button className="btn" onClick={() => setPendingDelete(null)}>
+                {t("common.cancel")}
+              </button>
+              <button className="btn" onClick={() => confirmDelete(false)}>
+                {t("modal.delete.confirm")}
+              </button>
+              <button className="btn btn-danger" onClick={() => confirmDelete(true)}>
+                {t("modal.delete.force")}
               </button>
             </div>
           </div>
@@ -490,23 +611,21 @@ export function RepoBar() {
       )}
 
       <CherryPicker open={cherryOpen} onClose={() => setCherryOpen(false)} />
+      <AboutDialog open={aboutOpen} onClose={() => setAboutOpen(false)} />
 
       {pendingRebase && (
         <div className="modal-backdrop" onMouseDown={() => setPendingRebase(null)}>
           <div className="modal" onMouseDown={(event) => event.stopPropagation()}>
             <div className="modal-title">
-              将当前分支变基到 {pendingRebase}
+              {t("modal.rebase.title", { name: pendingRebase })}
             </div>
-            <div className="modal-body">
-              变基会重写当前分支的提交历史，已经推送过的分支不建议这样做。
-              工作区需要是干净的；出现冲突时会停在变基状态，之后可以中止。
-            </div>
+            <div className="modal-body">{t("modal.rebase.body")}</div>
             <div className="modal-actions">
               <button className="btn" onClick={() => setPendingRebase(null)}>
-                取消
+                {t("common.cancel")}
               </button>
               <button className="btn btn-primary" onClick={confirmRebase}>
-                变基
+                {t("modal.rebase.confirm")}
               </button>
             </div>
           </div>
@@ -517,32 +636,22 @@ export function RepoBar() {
         <div className="modal-backdrop" onMouseDown={() => setPendingAbort(null)}>
           <div className="modal" onMouseDown={(event) => event.stopPropagation()}>
             <div className="modal-title">
-              中止
-              {pendingAbort === "merge"
-                ? "合并"
-                : pendingAbort === "rebase"
-                  ? "变基"
-                  : "遴选"}
-              ？
+              {t("modal.abort.title", {
+                action:
+                  pendingAbort === "merge"
+                    ? t("modal.abort.merge")
+                    : pendingAbort === "rebase"
+                      ? t("modal.abort.rebase")
+                      : t("modal.abort.cherry"),
+              })}
             </div>
-            <div className="modal-body">
-              {pendingAbort === "merge"
-                ? "合并产生的所有改动都会回退到合并前的状态，已解决的冲突也会丢失。"
-                : pendingAbort === "rebase"
-                  ? "变基产生的所有改动都会回退到变基前的状态，已解决的冲突也会丢失。"
-                  : "遴选产生的所有改动都会回退到遴选前的状态，已解决的冲突也会丢失。"}
-            </div>
+            <div className="modal-body">{t("modal.abort.body")}</div>
             <div className="modal-actions">
               <button className="btn" onClick={() => setPendingAbort(null)}>
-                取消
+                {t("common.cancel")}
               </button>
               <button className="btn btn-danger" onClick={confirmAbort}>
-                中止
-                {pendingAbort === "merge"
-                  ? "合并"
-                  : pendingAbort === "rebase"
-                    ? "变基"
-                    : "遴选"}
+                {t("modal.abort.confirm")}
               </button>
             </div>
           </div>

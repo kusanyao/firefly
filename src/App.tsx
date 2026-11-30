@@ -6,6 +6,7 @@ import { DiffView } from "./components/DiffView";
 import { HistoryPane } from "./components/HistoryPane";
 import { RepoBar } from "./components/RepoBar";
 import { groupChanges } from "./lib/changes";
+import { useT } from "./lib/i18n";
 import { useRepo } from "./stores/repo";
 
 export default function App() {
@@ -14,6 +15,7 @@ export default function App() {
   const view = useRepo((s) => s.view);
   const error = useRepo((s) => s.error);
   const notice = useRepo((s) => s.notice);
+  const t = useT();
 
   useEffect(() => {
     void useRepo.getState().init();
@@ -59,7 +61,7 @@ export default function App() {
   }, []);
 
   if (!ready) {
-    return <div className="splash">正在启动…</div>;
+    return <div className="splash">{t("app.splash")}</div>;
   }
 
   return (
@@ -72,13 +74,13 @@ export default function App() {
             className={`view-tab${view === "changes" ? " active" : ""}`}
             onClick={() => useRepo.getState().setView("changes")}
           >
-            改动
+            {t("app.tab.changes")}
           </button>
           <button
             className={`view-tab${view === "history" ? " active" : ""}`}
             onClick={() => useRepo.getState().setView("history")}
           >
-            历史
+            {t("app.tab.history")}
           </button>
         </nav>
       )}
@@ -99,9 +101,9 @@ export default function App() {
         )
       ) : (
         <div className="empty-state">
-          <h2>萤火虫</h2>
-          <p>只做「看改动 → 暂存 → 提交」的本地 Git 客户端</p>
-          <p className="muted">点击左上角「打开仓库」选择一个 Git 项目</p>
+          <h2>{t("app.empty.title")}</h2>
+          <p>{t("app.empty.tagline")}</p>
+          <p className="muted">{t("app.empty.hint")}</p>
         </div>
       )}
 
@@ -113,7 +115,7 @@ export default function App() {
             <strong>{error.message}</strong>
             {error.detail && (
               <details>
-                <summary>技术细节</summary>
+                <summary>{t("app.error.details")}</summary>
                 <pre>{error.detail}</pre>
               </details>
             )}

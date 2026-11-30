@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { groupChanges } from "../lib/changes";
+import { useT } from "../lib/i18n";
 import { useRepo } from "../stores/repo";
 
 export function CommitPanel() {
@@ -7,6 +8,7 @@ export function CommitPanel() {
   const [amend, setAmend] = useState(false);
   const status = useRepo((s) => s.status);
   const busy = useRepo((s) => s.busy);
+  const t = useT();
 
   const stagedCount = groupChanges(status).staged.length;
   const canCommit = message.trim().length > 0 && stagedCount > 0 && !busy;
@@ -24,7 +26,7 @@ export function CommitPanel() {
     <div className="commit-panel">
       <textarea
         className="input commit-message"
-        placeholder="提交信息（Ctrl+Enter 提交）"
+        placeholder={t("commit.placeholder")}
         value={message}
         onChange={(event) => setMessage(event.target.value)}
         onKeyDown={(event) => {
@@ -43,12 +45,12 @@ export function CommitPanel() {
             disabled={Boolean(status?.initial)}
             onChange={(event) => setAmend(event.target.checked)}
           />
-          修正上次提交
+          {t("commit.amend")}
         </label>
-        <span className="muted">已暂存 {stagedCount} 个文件</span>
+        <span className="muted">{t("commit.stagedCount", { count: stagedCount })}</span>
         <div className="spacer" />
         <button className="btn btn-primary" disabled={!canCommit} onClick={() => void doCommit()}>
-          {busy ? "提交中…" : "提交"}
+          {busy ? t("commit.committing") : t("commit.submit")}
         </button>
       </div>
     </div>

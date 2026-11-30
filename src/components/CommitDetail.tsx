@@ -1,5 +1,6 @@
 import { splitPath } from "../lib/changes";
 import { formatFull } from "../lib/format";
+import { useT } from "../lib/i18n";
 import { parseRef } from "../lib/refs";
 import { useRepo } from "../stores/repo";
 import { DiffBody } from "./DiffBody";
@@ -11,11 +12,12 @@ export function CommitDetail() {
   const selectedFile = useRepo((s) => s.selectedCommitFile);
   const diff = useRepo((s) => s.commitDiff);
   const diffLoading = useRepo((s) => s.commitDiffLoading);
+  const t = useT();
 
   if (!commit) {
     return (
       <main className="main">
-        <div className="diff-empty">选择一条提交查看内容</div>
+        <div className="diff-empty">{t("detail.selectCommit")}</div>
       </main>
     );
   }
@@ -24,7 +26,7 @@ export function CommitDetail() {
     <main className="main commit-detail">
       <div className="commit-head">
         <div className="commit-head-main">
-          <div className="commit-title">{commit.subject || "(无提交信息)"}</div>
+          <div className="commit-title">{commit.subject || t("history.noMessage")}</div>
           <div className="commit-head-meta">
             <span className="commit-hash">{commit.shortHash}</span>
             <span>{commit.author}</span>
@@ -46,9 +48,9 @@ export function CommitDetail() {
       </div>
 
       <div className="commit-files">
-        {filesLoading && <div className="section-empty">加载中…</div>}
+        {filesLoading && <div className="section-empty">{t("common.loading")}</div>}
         {!filesLoading && files.length === 0 && (
-          <div className="section-empty">这次提交没有文件改动（可能是合并提交）</div>
+          <div className="section-empty">{t("detail.noFiles")}</div>
         )}
         {files.map((file) => {
           const { dir, name } = splitPath(file.path);
@@ -71,15 +73,15 @@ export function CommitDetail() {
 
       <div className="commit-diff-panel">
         {diffLoading ? (
-          <div className="diff-empty">加载中…</div>
+          <div className="diff-empty">{t("common.loading")}</div>
         ) : !diff ? (
-          <div className="diff-empty">选择一个文件查看改动</div>
+          <div className="diff-empty">{t("detail.selectFile")}</div>
         ) : diff.tooLarge ? (
-          <div className="diff-empty">文件改动超过 2 MB，未渲染。</div>
+          <div className="diff-empty">{t("detail.tooLarge")}</div>
         ) : diff.binary ? (
-          <div className="diff-empty">二进制文件，无法显示文本 diff。</div>
+          <div className="diff-empty">{t("detail.binary")}</div>
         ) : diff.hunks.length === 0 ? (
-          <div className="diff-empty">没有行级改动（可能是合并提交或仅模式变化）。</div>
+          <div className="diff-empty">{t("detail.noHunks")}</div>
         ) : (
           <DiffBody diff={diff} />
         )}

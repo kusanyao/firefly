@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { t } from "./i18n";
 import type {
   AppError,
   AppInit,
@@ -6,6 +7,8 @@ import type {
   CommitFile,
   CommitResult,
   CommitSummary,
+  ConflictFile,
+  ConflictSide,
   FileDiff,
   LineRef,
   MergeOutcome,
@@ -29,7 +32,7 @@ function toAppError(error: unknown): AppError {
       };
     }
   }
-  return { kind: "unknown", message: "发生未知错误" };
+  return { kind: "unknown", message: t("error.unknown") };
 }
 
 async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
@@ -63,6 +66,15 @@ export const ipc = {
   toggleLines: (repo: string, path: string, lines: LineRef[], staged: boolean) =>
     call<void>("toggle_lines", { repo, path, lines, staged }),
 
+  repoConflict: (repo: string, path: string) =>
+    call<ConflictFile>("repo_conflict", { repo, path }),
+  resolveConflictBlock: (repo: string, path: string, block: number, side: ConflictSide) =>
+    call<ConflictFile>("resolve_conflict_block", { repo, path, block, side }),
+  takeConflictSide: (repo: string, path: string, side: ConflictSide) =>
+    call<ConflictFile>("take_conflict_side", { repo, path, side }),
+  markConflictResolved: (repo: string, path: string) =>
+    call<ConflictFile>("mark_conflict_resolved", { repo, path }),
+
   commit: (repo: string, message: string, amend: boolean) =>
     call<CommitResult>("commit", { repo, message, amend }),
   resetTo: (repo: string, hash: string, mode: ResetMode) =>
@@ -80,6 +92,8 @@ export const ipc = {
     call<void>("checkout_branch", { repo, branch }),
   createBranch: (repo: string, branch: string) =>
     call<void>("create_branch", { repo, branch }),
+  deleteBranch: (repo: string, branch: string, force: boolean) =>
+    call<void>("delete_branch", { repo, branch, force }),
   mergeBranch: (repo: string, branch: string) =>
     call<MergeOutcome>("merge_branch", { repo, branch }),
   abortMerge: (repo: string) => call<void>("abort_merge", { repo }),

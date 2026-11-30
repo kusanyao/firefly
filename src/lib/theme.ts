@@ -17,12 +17,12 @@ export const DEFAULT_THEME: ThemeSettings = {
   brightness: 0,
 };
 
-export const THEME_PRESETS: Array<{ name: string; bg: string; fg: string }> = [
-  { name: "纯黑", bg: "#000000", fg: "#e6e6e6" },
-  { name: "深灰", bg: "#16181d", fg: "#e7e9ee" },
-  { name: "蓝黑", bg: "#0b1524", fg: "#e3e9f2" },
-  { name: "浅灰", bg: "#f4f5f7", fg: "#20242d" },
-  { name: "暖白", bg: "#faf7f0", fg: "#2a2620" },
+export const THEME_PRESETS: Array<{ id: string; bg: string; fg: string }> = [
+  { id: "pure-black", bg: "#000000", fg: "#e6e6e6" },
+  { id: "charcoal", bg: "#16181d", fg: "#e7e9ee" },
+  { id: "navy", bg: "#0b1524", fg: "#e3e9f2" },
+  { id: "light-gray", bg: "#f4f5f7", fg: "#20242d" },
+  { id: "warm-white", bg: "#faf7f0", fg: "#2a2620" },
 ];
 
 const STORAGE_KEY = "firefly.theme";

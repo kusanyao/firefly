@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { Cherry } from "lucide-react";
-import { ipc } from "../lib/ipc";
 import { formatWhen } from "../lib/format";
+import { useT } from "../lib/i18n";
+import { ipc } from "../lib/ipc";
 import { parseRef } from "../lib/refs";
 import { useRepo } from "../stores/repo";
 import type { CommitSummary } from "../types";
@@ -15,6 +16,7 @@ interface CherryPickerProps {
 export function CherryPicker({ open, onClose }: CherryPickerProps) {
   const repo = useRepo((s) => s.repo);
   const branch = useRepo((s) => s.status?.branch ?? null);
+  const t = useT();
 
   const [commits, setCommits] = useState<CommitSummary[]>([]);
   const [loading, setLoading] = useState(false);
@@ -61,14 +63,16 @@ export function CherryPicker({ open, onClose }: CherryPickerProps) {
   return (
     <div className="modal-backdrop" onMouseDown={onClose}>
       <div className="modal cherry-modal" onMouseDown={(event) => event.stopPropagation()}>
-        <div className="modal-title">遴选提交到 {branch ?? "当前分支"}</div>
+        <div className="modal-title">
+          {t("picker.title", { branch: branch ?? t("picker.currentBranch") })}
+        </div>
 
         <div className="cherry-search">
           <input
             autoFocus
             className="branch-input"
             value={query}
-            placeholder="搜索标题 / 哈希 / 作者…"
+            placeholder={t("picker.search")}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === "Escape") {
@@ -80,10 +84,10 @@ export function CherryPicker({ open, onClose }: CherryPickerProps) {
         </div>
 
         <div className="cherry-list">
-          {loading && <div className="section-empty">加载中…</div>}
-          {!loading && failed && <div className="section-empty">加载提交列表失败</div>}
+          {loading && <div className="section-empty">{t("common.loading")}</div>}
+          {!loading && failed && <div className="section-empty">{t("picker.failed")}</div>}
           {!loading && !failed && filtered.length === 0 && (
-            <div className="section-empty">没有匹配的提交</div>
+            <div className="section-empty">{t("picker.noMatch")}</div>
           )}
 
           {filtered.map((commit) => (
@@ -93,7 +97,9 @@ export function CherryPicker({ open, onClose }: CherryPickerProps) {
               onClick={() => setSelected(commit.hash)}
               title={commit.subject}
             >
-              <span className="cherry-subject">{commit.subject || "(无提交信息)"}</span>
+              <span className="cherry-subject">
+                {commit.subject || t("history.noMessage")}
+              </span>
               <span className="cherry-meta">
                 <span className="commit-hash">{commit.shortHash}</span>
                 <span>{commit.author}</span>
@@ -114,11 +120,11 @@ export function CherryPicker({ open, onClose }: CherryPickerProps) {
 
         <div className="modal-actions">
           <button className="btn" onClick={onClose}>
-            取消
+            {t("common.cancel")}
           </button>
           <button className="btn btn-primary" disabled={!selected} onClick={submit}>
             <Cherry size={13} />
-            遴选
+            {t("picker.confirm")}
           </button>
         </div>
       </div>

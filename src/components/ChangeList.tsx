@@ -1,13 +1,22 @@
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 import { Minus, Plus, Undo2 } from "lucide-react";
 import { groupChanges, splitPath, statusBadge, type ChangeRow } from "../lib/changes";
+import { useT } from "../lib/i18n";
 import { useRepo, type Selection } from "../stores/repo";
+import { ResizeHandle, useVerticalSplit } from "./ResizeHandle";
 
 export function ChangeList() {
   const status = useRepo((s) => s.status);
   const selection = useRepo((s) => s.selection);
   const { unstaged, staged } = groupChanges(status);
   const [pendingDiscard, setPendingDiscard] = useState<ChangeRow | null>(null);
+  const { topSize, containerRef, handleProps } = useVerticalSplit({
+    storageKey: "firefly.changesSplit",
+    defaultRatio: 0.5,
+    minRatio: 0.12,
+    maxRatio: 0.88,
+  });
+  const t = useT();
 
   const confirmDiscard = () => {
     const row = pendingDiscard;
@@ -16,19 +25,30 @@ export function ChangeList() {
   };
 
   return (
-    <aside className="change-list">
+    <aside className="change-list" ref={containerRef}>
       <Section
-        title="未暂存"
+        title={t("changes.unstaged")}
         rows={unstaged}
-        allLabel="全部暂存"
+        allLabel={t("changes.stageAll")}
         selection={selection}
         onAll={() => void useRepo.getState().stageAll()}
         onDiscard={setPendingDiscard}
+        style={topSize !== null ? { height: topSize, flex: "none" } : undefined}
       />
+
+      {topSize !== null && (
+        <ResizeHandle
+          orientation="horizontal"
+          label={t("changes.resizeSplit")}
+          handleProps={handleProps}
+          style={{ top: `${topSize}px` }}
+        />
+      )}
+
       <Section
-        title="已暂存"
+        title={t("changes.staged")}
         rows={staged}
-        allLabel="全部取消"
+        allLabel={t("changes.unstageAll")}
         selection={selection}
         onAll={() => void useRepo.getState().unstageAll()}
         onDiscard={setPendingDiscard}
@@ -38,22 +58,26 @@ export function ChangeList() {
         <div className="modal-backdrop" onMouseDown={() => setPendingDiscard(null)}>
           <div className="modal" onMouseDown={(event) => event.stopPropagation()}>
             <div className="modal-title">
-              {pendingDiscard.entry.untracked ? "删除未跟踪文件？" : "丢弃未暂存改动？"}
+              {pendingDiscard.entry.untracked
+                ? t("discard.title.untracked")
+                : t("discard.title.tracked")}
             </div>
             <div className="modal-body">
               <div className="discard-path">{pendingDiscard.entry.path}</div>
               {pendingDiscard.entry.untracked
-                ? "这个文件还没有被 Git 跟踪，删除后无法恢复。"
-                : `未暂存的改动会恢复到暂存区版本，无法撤销。${
-                    pendingDiscard.entry.staged ? " 已暂存的改动会保留。" : ""
+                ? t("discard.body.untracked")
+                : `${t("discard.body.tracked")}${
+                    pendingDiscard.entry.staged ? t("discard.body.keepsStaged") : ""
                   }`}
             </div>
             <div className="modal-actions">
               <button className="btn" onClick={() => setPendingDiscard(null)}>
-                取消
+                {t("common.cancel")}
               </button>
               <button className="btn btn-danger" onClick={confirmDiscard}>
-                {pendingDiscard.entry.untracked ? "删除文件" : "丢弃改动"}
+                {pendingDiscard.entry.untracked
+                  ? t("discard.confirm.untracked")
+                  : t("discard.confirm.tracked")}
               </button>
             </div>
           </div>
@@ -70,11 +94,13 @@ interface SectionProps {
   selection: Selection | null;
   onAll: () => void;
   onDiscard: (row: ChangeRow) => void;
+  style?: CSSProperties;
 }
 
-function Section({ title, rows, allLabel, selection, onAll, onDiscard }: SectionProps) {
+function Section({ title, rows, allLabel, selection, onAll, onDiscard, style }: SectionProps) {
+  const t = useT();
   return (
-    <section className="section">
+    <section className="section" style={style}>
       <div className="section-head">
         <span>
           {title} <span className="muted">({rows.length})</span>
@@ -86,7 +112,7 @@ function Section({ title, rows, allLabel, selection, onAll, onDiscard }: Section
         )}
       </div>
       <div className="section-body">
-        {rows.length === 0 && <div className="section-empty">没有改动</div>}
+        {rows.length === 0 && <div className="section-empty">{t("changes.none")}</div>}
         {rows.map((row) => (
           <Row
             key={`${row.entry.path}-${row.staged}`}
@@ -107,8 +133,8 @@ interface RowProps {
 }
 
 function Row({ row, selection, onDiscard }: RowProps) {
-  const selected =
-    selection?.path === row.entry.path && selection.staged === row.staged;
+  const t = useT();
+  const selected = selection?.path === row.entry.path && selection.staged === row.staged;
   const badge = statusBadge(row);
   const badgeClass =
     badge === "?" ? "untracked" : badge === "!" ? "conflict" : badge.trim().toLowerCase();
@@ -137,7 +163,7 @@ function Row({ row, selection, onDiscard }: RowProps) {
       </span>
       <button
         className="row-action"
-        title={row.staged ? "取消暂存" : "暂存"}
+        title={row.staged ? t("changes.unstage") : t("changes.stage")}
         onClick={(event) => {
           event.stopPropagation();
           void toggle();
@@ -148,7 +174,7 @@ function Row({ row, selection, onDiscard }: RowProps) {
       {!row.staged && !row.entry.conflicted && (
         <button
           className="row-action discard"
-          title={row.entry.untracked ? "删除未跟踪文件" : "丢弃未暂存改动"}
+          title={row.entry.untracked ? t("changes.deleteUntracked") : t("changes.discard")}
           onClick={(event) => {
             event.stopPropagation();
             onDiscard(row);

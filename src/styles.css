@@ -259,8 +259,8 @@ body {
   position: absolute;
   top: 32px;
   right: 0;
-  width: 300px;
-  max-height: 360px;
+  width: 440px;
+  max-height: min(60vh, 520px);
   display: flex;
   flex-direction: column;
   background: var(--panel-2);
@@ -323,7 +323,7 @@ body {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 8px;
+  padding: 7px 10px;
   border: none;
   background: transparent;
   color: inherit;
@@ -357,6 +357,11 @@ body {
 .branch-action:hover {
   background: var(--panel-3);
   color: var(--fg);
+}
+
+.branch-action.danger:hover {
+  background: var(--danger-soft);
+  color: var(--danger);
 }
 
 .branch-action:last-child {
@@ -395,20 +400,34 @@ body {
   flex: none;
 }
 
-.branch-item-name {
+/* 菜单行里的「分支名 + 最后提交标题」两行容器（顶栏按钮用的是 .branch-label，别混用） */
+.branch-name-col {
   flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.branch-item-name {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.branch-upstream {
-  color: var(--faint);
-  font-size: 10.5px;
-  max-width: 120px;
+.branch-subject {
+  font-size: 11px;
+  color: var(--muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.branch-when {
+  flex: none;
+  color: var(--faint);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
 }
 
 .branch-empty {
@@ -495,6 +514,23 @@ body {
   font-size: 12.5px;
   color: var(--muted);
   line-height: 1.7;
+}
+
+.modal-p {
+  margin: 0 0 8px;
+}
+
+.modal-p:last-child {
+  margin-bottom: 0;
+}
+
+.modal-body code {
+  font-family: "Cascadia Mono", Consolas, "JetBrains Mono", monospace;
+  font-size: 11.5px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--panel-3);
+  color: var(--fg);
 }
 
 .modal-actions {
@@ -704,13 +740,35 @@ body.resizing .resize-handle {
   box-shadow: inset 1px 0 0 var(--accent);
 }
 
+/* 上下拖拽的分隔条：横跨整宽，压在横向边框上 */
+.resize-handle.row {
+  top: auto;
+  right: 0;
+  left: 0;
+  bottom: auto;
+  width: auto;
+  height: 8px;
+  transform: translateY(-50%);
+  cursor: row-resize;
+}
+
+.resize-handle.row:hover,
+body.resizing .resize-handle.row {
+  box-shadow: inset 0 1px 0 var(--accent);
+}
+
 /* 拖动期间全局锁定光标、禁止选中文字，否则会顺手选中列表内容 */
 body.resizing * {
   cursor: col-resize !important;
   user-select: none !important;
 }
 
+body.resizing.resizing-y * {
+  cursor: row-resize !important;
+}
+
 .change-list {
+  position: relative;
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -1038,6 +1096,149 @@ body.resizing * {
   padding-right: 20px;
 }
 
+/* ---------- 关于 ---------- */
+
+.about-modal {
+  width: 460px;
+  max-width: 92vw;
+}
+
+.about-name {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.about-version {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.about-desc {
+  margin: 12px 0;
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--muted);
+}
+
+.about-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.about-label {
+  flex: none;
+  width: 72px;
+  color: var(--faint);
+}
+
+.about-link {
+  font-family: "Cascadia Mono", Consolas, "JetBrains Mono", monospace;
+  font-size: 11.5px;
+  color: var(--fg);
+  user-select: text;
+}
+
+.about-lang {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+/* ---------- 冲突解决 ---------- */
+
+.conflict-panel {
+  display: flex;
+  flex-direction: column;
+}
+
+.conflict-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 8px 12px 16px;
+  font-family: "Cascadia Mono", Consolas, "JetBrains Mono", monospace;
+  font-size: 12px;
+  line-height: 19px;
+}
+
+.conflict-context {
+  margin: 0;
+  color: var(--muted);
+  white-space: pre;
+}
+
+.conflict-block {
+  margin: 10px 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.conflict-side-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  font-size: 11px;
+}
+
+.conflict-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.conflict-side.ours .conflict-side-head {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.conflict-side.theirs .conflict-side-head {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.conflict-code {
+  margin: 0;
+  padding: 6px 10px;
+  white-space: pre;
+  overflow-x: auto;
+}
+
+.conflict-side.ours .conflict-code {
+  background: var(--diff-add-bg);
+  color: var(--diff-add-fg);
+}
+
+.conflict-side.theirs .conflict-code {
+  background: var(--diff-del-bg);
+  color: var(--diff-del-fg);
+}
+
+.conflict-footer {
+  display: flex;
+  justify-content: flex-end;
+  padding: 6px 8px;
+  border-top: 1px solid var(--border);
+}
+
+.tag-conflict {
+  color: var(--danger);
+  border-color: var(--danger);
+  background: var(--danger-soft);
+}
+
 /* ---------- 历史 ---------- */
 
 .badge-t {
@@ -1247,8 +1448,17 @@ body.resizing * {
 
 /* ---------- 提交区 ---------- */
 
-.commit-panel {
+/* 提交信息高度可拖：外层定高，面板填满 */
+.commit-panel-wrap {
+  position: relative;
   flex: none;
+  display: flex;
+  min-height: 0;
+}
+
+.commit-panel {
+  flex: 1;
+  min-height: 0;
   border-top: 1px solid var(--border);
   background: var(--panel);
   padding: 10px;
@@ -1258,8 +1468,9 @@ body.resizing * {
 }
 
 .commit-message {
+  flex: 1;
   width: 100%;
-  height: 88px;
+  min-height: 56px;
   resize: none;
   background: var(--input);
   border: 1px solid var(--border);

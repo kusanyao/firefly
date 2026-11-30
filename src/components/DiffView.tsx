@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
+import { useT } from "../lib/i18n";
 import { useRepo } from "../stores/repo";
 import type { Hunk } from "../types";
+import { ConflictView } from "./ConflictView";
 import { DiffBody } from "./DiffBody";
 
 export function DiffView() {
@@ -8,6 +10,7 @@ export function DiffView() {
   const diff = useRepo((s) => s.diff);
   const loading = useRepo((s) => s.diffLoading);
   const status = useRepo((s) => s.status);
+  const t = useT();
 
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const anchorRef = useRef<{ hunk: number; line: number } | null>(null);
@@ -85,7 +88,15 @@ export function DiffView() {
   if (!selection) {
     return (
       <div className="diff-panel">
-        <div className="diff-empty">选择左侧文件查看改动</div>
+        <div className="diff-empty">{t("diff.selectFile")}</div>
+      </div>
+    );
+  }
+
+  if (conflicted) {
+    return (
+      <div className="diff-panel conflict-panel">
+        <ConflictView />
       </div>
     );
   }
@@ -93,7 +104,7 @@ export function DiffView() {
   if (loading) {
     return (
       <div className="diff-panel">
-        <div className="diff-empty">加载中…</div>
+        <div className="diff-empty">{t("common.loading")}</div>
       </div>
     );
   }
@@ -101,7 +112,7 @@ export function DiffView() {
   if (!diff) {
     return (
       <div className="diff-panel">
-        <div className="diff-empty">没有可显示的改动</div>
+        <div className="diff-empty">{t("diff.none")}</div>
       </div>
     );
   }
@@ -113,7 +124,7 @@ export function DiffView() {
           {diff.path}
         </span>
         <span className={`tag ${diff.staged ? "tag-staged" : "tag-unstaged"}`}>
-          {diff.staged ? "已暂存" : "未暂存"}
+          {diff.staged ? t("diff.stagedTag") : t("diff.unstagedTag")}
         </span>
         {diff.additions > 0 && <span className="add-count">+{diff.additions}</span>}
         {diff.deletions > 0 && <span className="del-count">-{diff.deletions}</span>}
@@ -122,30 +133,23 @@ export function DiffView() {
 
         {selected.size > 0 && (
           <span className="line-actions">
-            <span className="muted">已选 {selected.size} 行</span>
+            <span className="muted">{t("diff.selectedCount", { count: selected.size })}</span>
             <button className="btn btn-sm" onClick={clearSelection}>
-              清除
+              {t("diff.clear")}
             </button>
             <button className="btn btn-sm btn-primary" onClick={() => void applySelected()}>
-              {diff.staged ? "取消暂存选中行" : "暂存选中行"}
+              {diff.staged ? t("diff.unstageSelected") : t("diff.stageSelected")}
             </button>
           </span>
         )}
       </div>
 
-      {conflicted ? (
-        <div className="diff-empty">
-          该文件存在合并冲突。当前版本只支持整文件暂存（等同于 git add，标记为已解决），
-          请在终端或其他工具中编辑冲突内容。
-        </div>
-      ) : diff.tooLarge ? (
-        <div className="diff-empty">
-          文件改动超过 2 MB，未渲染 diff。可以在左侧整文件暂存或取消暂存。
-        </div>
+      {diff.tooLarge ? (
+        <div className="diff-empty">{t("diff.tooLarge")}</div>
       ) : diff.binary ? (
-        <div className="diff-empty">二进制文件，无法显示文本 diff。</div>
+        <div className="diff-empty">{t("diff.binary")}</div>
       ) : diff.hunks.length === 0 ? (
-        <div className="diff-empty">没有行级改动（可能是文件权限或模式变化）。</div>
+        <div className="diff-empty">{t("diff.noHunks")}</div>
       ) : (
         <DiffBody
           diff={diff}
@@ -156,7 +160,7 @@ export function DiffView() {
             diff.untracked
               ? undefined
               : {
-                  label: diff.staged ? "取消暂存此块" : "暂存此块",
+                  label: diff.staged ? t("diff.unstageHunk") : t("diff.stageHunk"),
                   run: (hunk) =>
                     void useRepo.getState().toggleHunk(hunk.index, hunk.header, diff.staged),
                 }

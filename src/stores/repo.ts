@@ -1,10 +1,13 @@
 import { create } from "zustand";
+import { t } from "../lib/i18n";
 import { ipc } from "../lib/ipc";
 import type {
   AppError,
   BranchInfo,
   CommitFile,
   CommitSummary,
+  ConflictFile,
+  ConflictSide,
   FileDiff,
   LineRef,
   RemoteBranch,
@@ -21,6 +24,8 @@ export interface Selection {
 
 interface RepoStore {
   ready: boolean;
+  /** 应用版本号，来自 Rust 端的 CARGO_PKG_VERSION */
+  version: string;
   recent: string[];
   lastRepo: string | null;
   repo: string | null;
@@ -28,6 +33,8 @@ interface RepoStore {
   selection: Selection | null;
   diff: FileDiff | null;
   diffLoading: boolean;
+  conflict: ConflictFile | null;
+  conflictLoading: boolean;
   busy: boolean;
   error: AppError | null;
   notice: string | null;
@@ -59,6 +66,9 @@ interface RepoStore {
   unstageAll: () => Promise<void>;
   toggleHunk: (hunkIndex: number, header: string, staged: boolean) => Promise<void>;
   toggleLines: (lines: LineRef[], staged: boolean) => Promise<void>;
+  resolveConflictBlock: (block: number, side: ConflictSide) => Promise<void>;
+  takeConflictSide: (side: ConflictSide) => Promise<void>;
+  markResolved: () => Promise<void>;
   commit: (message: string, amend: boolean) => Promise<boolean>;
   loadBranches: () => Promise<void>;
   fetchRemotes: () => Promise<void>;
@@ -67,6 +77,7 @@ interface RepoStore {
   checkoutRemote: (remote: string, branch: string) => Promise<void>;
   switchBranch: (branch: string) => Promise<void>;
   createBranch: (branch: string) => Promise<boolean>;
+  deleteBranch: (branch: string, force: boolean) => Promise<boolean>;
   mergeBranch: (branch: string) => Promise<boolean>;
   abortMerge: () => Promise<void>;
   rebaseBranch: (branch: string) => Promise<boolean>;
@@ -102,6 +113,7 @@ export const useRepo = create<RepoStore>((set, get) => {
 
   return {
     ready: false,
+    version: "",
     recent: [],
     lastRepo: null,
     repo: null,
@@ -109,6 +121,8 @@ export const useRepo = create<RepoStore>((set, get) => {
     selection: null,
     diff: null,
     diffLoading: false,
+    conflict: null,
+    conflictLoading: false,
     busy: false,
     error: null,
     notice: null,
@@ -132,7 +146,7 @@ export const useRepo = create<RepoStore>((set, get) => {
     init: async () => {
       try {
         const data = await ipc.init();
-        set({ ready: true, recent: data.recent, lastRepo: data.lastRepo });
+        set({ ready: true, recent: data.recent, lastRepo: data.lastRepo, version: data.version });
         if (data.lastRepo) {
           await get().openRepo(data.lastRepo, true);
         }
@@ -191,7 +205,14 @@ export const useRepo = create<RepoStore>((set, get) => {
         const stillVisible =
           entry && (selection.staged ? entry.staged : entry.unstaged || entry.untracked);
         if (!stillVisible) {
-          set({ selection: null, diff: null });
+          set({ selection: null, diff: null, conflict: null });
+          return;
+        }
+
+        if (entry?.conflicted) {
+          const seq = ++selectionSeq;
+          const conflict = await ipc.repoConflict(repo, selection.path);
+          if (seq === selectionSeq) set({ conflict, conflictLoading: false });
           return;
         }
 
@@ -211,7 +232,20 @@ export const useRepo = create<RepoStore>((set, get) => {
       const { repo } = get();
       if (!repo) return;
       const seq = ++selectionSeq;
-      set({ selection: { path, staged }, diff: null, diffLoading: true });
+      set({ selection: { path, staged }, diff: null, diffLoading: true, conflict: null });
+      const entry = get().status?.entries.find((item) => item.path === path);
+      if (entry?.conflicted) {
+        set({ diffLoading: false, conflictLoading: true });
+        try {
+          const conflict = await ipc.repoConflict(repo, path);
+          if (seq !== selectionSeq) return;
+          set({ conflict, conflictLoading: false });
+        } catch (error) {
+          if (seq !== selectionSeq) return;
+          set({ conflictLoading: false, error: error as AppError });
+        }
+        return;
+      }
       try {
         const diff = await ipc.repoDiff(repo, path, staged);
         if (seq !== selectionSeq) return;
@@ -313,6 +347,55 @@ export const useRepo = create<RepoStore>((set, get) => {
       }
     },
 
+    resolveConflictBlock: async (block, side) => {
+      const { repo, selection } = get();
+      if (!repo || !selection) return;
+      try {
+        set({ error: null });
+        const conflict = await ipc.resolveConflictBlock(repo, selection.path, block, side);
+        set({ conflict, conflictLoading: false });
+        if (conflict.unresolved === 0) {
+          showNotice(t("notice.conflictResolved"));
+        }
+        await get().refresh();
+        // 解决完的文件从「未暂存」挪到「已暂存」，选区被清掉时跟过去，免得面板变空
+        if (!get().selection) await get().select(selection.path, true);
+      } catch (error) {
+        set({ error: error as AppError });
+        await get().refresh();
+      }
+    },
+
+    takeConflictSide: async (side) => {
+      const { repo, selection } = get();
+      if (!repo || !selection) return;
+      try {
+        set({ error: null });
+        await ipc.takeConflictSide(repo, selection.path, side);
+        showNotice(side === "ours" ? t("notice.tookOurs") : t("notice.tookTheirs"));
+        await get().refresh();
+        if (!get().selection) await get().select(selection.path, true);
+      } catch (error) {
+        set({ error: error as AppError });
+        await get().refresh();
+      }
+    },
+
+    markResolved: async () => {
+      const { repo, selection } = get();
+      if (!repo || !selection) return;
+      try {
+        set({ error: null });
+        await ipc.markConflictResolved(repo, selection.path);
+        showNotice(t("notice.markedResolved"));
+        await get().refresh();
+        if (!get().selection) await get().select(selection.path, true);
+      } catch (error) {
+        set({ error: error as AppError });
+        await get().refresh();
+      }
+    },
+
     commit: async (message, amend) => {
       const repo = get().repo;
       if (!repo) return false;
@@ -320,7 +403,7 @@ export const useRepo = create<RepoStore>((set, get) => {
         set({ busy: true, error: null });
         const result = await ipc.commit(repo, message, amend);
         set({ busy: false, selection: null, diff: null });
-        showNotice(`已提交 ${result.hash} · ${result.subject}`);
+        showNotice(t("notice.committed", { hash: result.hash, subject: result.subject }));
         await get().refresh();
         if (get().commits.length > 0) await get().loadHistory();
         return true;
@@ -352,7 +435,7 @@ export const useRepo = create<RepoStore>((set, get) => {
         set({ fetching: true, error: null });
         await ipc.fetchRemotes(repo);
         set({ fetching: false });
-        showNotice("已抓取远程更新");
+        showNotice(t("notice.fetched"));
         await get().loadBranches();
       } catch (error) {
         set({ fetching: false, error: error as AppError });
@@ -366,9 +449,7 @@ export const useRepo = create<RepoStore>((set, get) => {
         set({ syncing: true, error: null });
         const outcome = await ipc.pullCurrent(repo);
         set({ syncing: false, selection: null, diff: null, ...resetHistory });
-        showNotice(
-          outcome.conflict ? "拉取出现冲突，请解决或中止合并" : "已拉取远程更新",
-        );
+        showNotice(outcome.conflict ? t("notice.pullConflict") : t("notice.pulled"));
         await get().refresh();
         await get().loadBranches();
         if (get().view === "history") {
@@ -381,13 +462,14 @@ export const useRepo = create<RepoStore>((set, get) => {
     },
 
     pushChanges: async () => {
-      const { repo } = get();
+      const { repo, status } = get();
       if (!repo) return;
+      const hadUpstream = Boolean(status?.upstream);
       try {
         set({ syncing: true, error: null });
         await ipc.pushCurrent(repo);
         set({ syncing: false });
-        showNotice("已推送到远程");
+        showNotice(hadUpstream ? t("notice.pushed") : t("notice.pushedNew"));
         await get().refresh();
       } catch (error) {
         set({ syncing: false, error: error as AppError });
@@ -402,7 +484,7 @@ export const useRepo = create<RepoStore>((set, get) => {
         set({ error: null });
         await ipc.checkoutRemoteBranch(repo, remote, branch);
         set({ selection: null, diff: null, ...resetHistory });
-        showNotice(`已检出 ${branch}`);
+        showNotice(t("notice.checkedOut", { branch }));
         await get().refresh();
         await get().loadBranches();
         if (get().view === "history") {
@@ -422,7 +504,7 @@ export const useRepo = create<RepoStore>((set, get) => {
         await ipc.checkoutBranch(repo, branch);
         // 历史列表属于旧分支，清掉；如果当前正在看历史会自动重新加载。
         set({ selection: null, diff: null, ...resetHistory });
-        showNotice(`已切换到 ${branch}`);
+        showNotice(t("notice.switched", { branch }));
         await get().refresh();
         await get().loadBranches();
         if (get().view === "history") {
@@ -443,7 +525,7 @@ export const useRepo = create<RepoStore>((set, get) => {
         set({ error: null });
         await ipc.createBranch(repo, name);
         set({ selection: null, diff: null, ...resetHistory });
-        showNotice(`已创建并切换到 ${name}`);
+        showNotice(t("notice.created", { name }));
         await get().refresh();
         await get().loadBranches();
         if (get().view === "history") {
@@ -452,6 +534,22 @@ export const useRepo = create<RepoStore>((set, get) => {
         return true;
       } catch (error) {
         set({ error: error as AppError });
+        return false;
+      }
+    },
+
+    deleteBranch: async (branch, force) => {
+      const { repo } = get();
+      if (!repo) return false;
+      try {
+        set({ error: null });
+        await ipc.deleteBranch(repo, branch, force);
+        showNotice(t("notice.deletedBranch", { branch }));
+        await get().loadBranches();
+        return true;
+      } catch (error) {
+        set({ error: error as AppError });
+        await get().loadBranches();
         return false;
       }
     },
@@ -465,8 +563,8 @@ export const useRepo = create<RepoStore>((set, get) => {
         set({ selection: null, diff: null, ...resetHistory });
         showNotice(
           outcome.conflict
-            ? `合并 ${branch} 出现冲突，请解决或中止合并`
-            : `已合并 ${branch}`,
+            ? t("notice.mergedConflict", { branch })
+            : t("notice.merged", { branch }),
         );
         await get().refresh();
         await get().loadBranches();
@@ -487,7 +585,7 @@ export const useRepo = create<RepoStore>((set, get) => {
       try {
         await ipc.abortMerge(repo);
         set({ selection: null, diff: null, ...resetHistory });
-        showNotice("已中止合并");
+        showNotice(t("notice.mergeAborted"));
         await get().refresh();
         if (get().view === "history") {
           await get().loadHistory();
@@ -506,8 +604,8 @@ export const useRepo = create<RepoStore>((set, get) => {
         set({ selection: null, diff: null, ...resetHistory });
         showNotice(
           outcome.conflict
-            ? `变基到 ${branch} 出现冲突，请解决或中止变基`
-            : `已变基到 ${branch}`,
+            ? t("notice.rebasedConflict", { branch })
+            : t("notice.rebased", { branch }),
         );
         await get().refresh();
         await get().loadBranches();
@@ -528,7 +626,7 @@ export const useRepo = create<RepoStore>((set, get) => {
       try {
         await ipc.abortRebase(repo);
         set({ selection: null, diff: null, ...resetHistory });
-        showNotice("已中止变基");
+        showNotice(t("notice.rebaseAborted"));
         await get().refresh();
         if (get().view === "history") {
           await get().loadHistory();
@@ -545,9 +643,7 @@ export const useRepo = create<RepoStore>((set, get) => {
         set({ error: null });
         const outcome = await ipc.cherryPick(repo, hash);
         set({ selection: null, diff: null, ...resetHistory });
-        showNotice(
-          outcome.conflict ? "遴选出现冲突，请解决或中止" : "已遴选该提交",
-        );
+        showNotice(outcome.conflict ? t("notice.cherryConflict") : t("notice.cherryPicked"));
         await get().refresh();
         await get().loadBranches();
         await get().loadHistory();
@@ -565,7 +661,7 @@ export const useRepo = create<RepoStore>((set, get) => {
       try {
         await ipc.abortCherryPick(repo);
         set({ selection: null, diff: null, ...resetHistory });
-        showNotice("已中止遴选");
+        showNotice(t("notice.cherryAborted"));
         await get().refresh();
         await get().loadHistory();
       } catch (error) {
@@ -581,8 +677,7 @@ export const useRepo = create<RepoStore>((set, get) => {
         await ipc.resetTo(repo, hash, mode);
         // HEAD 变了：工作区、分支、历史都要重新读，历史页会自动选中新的 HEAD。
         set({ selection: null, diff: null, ...resetHistory });
-        const label = mode === "soft" ? "软重置" : mode === "mixed" ? "混合重置" : "硬重置";
-        showNotice(`已${label}到 ${hash.slice(0, 7)}`);
+        showNotice(t(`notice.reset.${mode}`, { hash: hash.slice(0, 7) }));
         await get().refresh();
         await get().loadBranches();
         await get().loadHistory();
