@@ -66,6 +66,13 @@ export const ipc = {
   toggleLines: (repo: string, path: string, lines: LineRef[], staged: boolean) =>
     call<void>("toggle_lines", { repo, path, lines, staged }),
 
+  terminalOpen: (repo: string, rows: number, cols: number) =>
+    call<void>("terminal_open", { repo, rows, cols }),
+  terminalWrite: (data: string) => call<void>("terminal_write", { data }),
+  terminalResize: (rows: number, cols: number) =>
+    call<void>("terminal_resize", { rows, cols }),
+  terminalClose: () => call<void>("terminal_close"),
+
   repoConflict: (repo: string, path: string) =>
     call<ConflictFile>("repo_conflict", { repo, path }),
   resolveConflictBlock: (repo: string, path: string, block: number, side: ConflictSide) =>
@@ -85,7 +92,8 @@ export const ipc = {
     call<RemoteBranch[]>("repo_remote_branches", { repo }),
   fetchRemotes: (repo: string) => call<string>("fetch_remotes", { repo }),
   pullCurrent: (repo: string) => call<MergeOutcome>("pull_current", { repo }),
-  pushCurrent: (repo: string) => call<string>("push_current", { repo }),
+  pushCurrent: (repo: string, force = false) =>
+    call<string>("push_current", { repo, force }),
   checkoutRemoteBranch: (repo: string, remote: string, branch: string) =>
     call<void>("checkout_remote_branch", { repo, remote, branch }),
   checkoutBranch: (repo: string, branch: string) =>

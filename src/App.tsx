@@ -1,10 +1,15 @@
-import { useEffect } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { ChangesPane } from "./components/ChangesPane";
 import { CommitDetail } from "./components/CommitDetail";
 import { DiffView } from "./components/DiffView";
 import { HistoryPane } from "./components/HistoryPane";
 import { RepoBar } from "./components/RepoBar";
+
+// xterm.js 体积不小，按需懒加载：不打开终端就不加载这部分代码
+const TerminalPanel = lazy(() =>
+  import("./components/TerminalPanel").then((module) => ({ default: module.TerminalPanel })),
+);
 import { groupChanges } from "./lib/changes";
 import { useT } from "./lib/i18n";
 import { useRepo } from "./stores/repo";
@@ -13,8 +18,11 @@ export default function App() {
   const ready = useRepo((s) => s.ready);
   const repo = useRepo((s) => s.repo);
   const view = useRepo((s) => s.view);
+  const status = useRepo((s) => s.status);
+  const terminalOpen = useRepo((s) => s.terminalOpen);
   const error = useRepo((s) => s.error);
   const notice = useRepo((s) => s.notice);
+  const dirtyCount = status?.entries.length ?? 0;
   const t = useT();
 
   useEffect(() => {
@@ -73,8 +81,12 @@ export default function App() {
           <button
             className={`view-tab${view === "changes" ? " active" : ""}`}
             onClick={() => useRepo.getState().setView("changes")}
+            title={dirtyCount > 0 ? t("app.tab.dirty", { count: dirtyCount }) : undefined}
           >
             {t("app.tab.changes")}
+            {dirtyCount > 0 && (
+              <span className="tab-badge">{dirtyCount > 99 ? "99+" : dirtyCount}</span>
+            )}
           </button>
           <button
             className={`view-tab${view === "history" ? " active" : ""}`}
@@ -105,6 +117,12 @@ export default function App() {
           <p>{t("app.empty.tagline")}</p>
           <p className="muted">{t("app.empty.hint")}</p>
         </div>
+      )}
+
+      {repo && terminalOpen && (
+        <Suspense fallback={null}>
+          <TerminalPanel repo={repo} />
+        </Suspense>
       )}
 
       {notice && <div className="toast">{notice}</div>}

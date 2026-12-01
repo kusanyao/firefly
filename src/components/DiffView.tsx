@@ -36,6 +36,9 @@ export function DiffView() {
     lineIndex: number,
     event: React.MouseEvent<HTMLDivElement>,
   ) => {
+    // 用户是在拖选复制代码，不要顺手把整行标记为选中
+    if (window.getSelection()?.toString()) return;
+
     const kind = hunk.lines[lineIndex]?.kind;
     if (kind !== "add" && kind !== "del") return;
 

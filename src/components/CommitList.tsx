@@ -1,12 +1,20 @@
+import { useState } from "react";
 import { formatWhen } from "../lib/format";
 import { useT } from "../lib/i18n";
 import { parseRef } from "../lib/refs";
 import { useRepo } from "../stores/repo";
+import type { CommitSummary } from "../types";
+import { CommitContextMenu } from "./CommitContextMenu";
 
 export function CommitList() {
   const commits = useRepo((s) => s.commits);
   const selected = useRepo((s) => s.selectedCommit);
   const loading = useRepo((s) => s.historyLoading);
+  const [contextMenu, setContextMenu] = useState<{
+    commit: CommitSummary;
+    x: number;
+    y: number;
+  } | null>(null);
   const t = useT();
 
   return (
@@ -34,7 +42,13 @@ export function CommitList() {
               key={commit.hash}
               className={`commit-row${selected?.hash === commit.hash ? " selected" : ""}`}
               onClick={() => void useRepo.getState().selectCommit(commit)}
-              title={`${commit.subject}\n${commit.author}`}
+              onContextMenu={(event) => {
+                event.preventDefault();
+                // 右键也算选中这条提交，右侧详情会跟着切过去
+                void useRepo.getState().selectCommit(commit);
+                setContextMenu({ commit, x: event.clientX, y: event.clientY });
+              }}
+              title={[commit.subject, commit.body, commit.author].filter(Boolean).join("\n\n")}
             >
               <div className="commit-main">
                 <div className="commit-subject">
@@ -58,6 +72,15 @@ export function CommitList() {
           );
         })}
       </div>
+
+      {contextMenu && (
+        <CommitContextMenu
+          commit={contextMenu.commit}
+          x={contextMenu.x}
+          y={contextMenu.y}
+          onClose={() => setContextMenu(null)}
+        />
+      )}
     </aside>
   );
 }

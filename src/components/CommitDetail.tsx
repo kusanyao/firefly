@@ -44,6 +44,7 @@ export function CommitDetail() {
               </span>
             )}
           </div>
+          {commit.body && <pre className="commit-body-text">{commit.body}</pre>}
         </div>
       </div>
 

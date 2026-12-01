@@ -3,6 +3,7 @@ mod error;
 mod git;
 mod state;
 mod storage;
+mod terminal;
 mod watcher;
 
 use tauri::Manager;
@@ -16,6 +17,18 @@ pub fn run() {
             let store = storage::Store::load(&data_dir);
             app.manage(state::AppState::new(store, data_dir));
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            // 关窗口时把 PTY 里的 PowerShell 一起收掉，避免留下孤儿进程
+            if matches!(event, tauri::WindowEvent::CloseRequested { .. }) {
+                if let Some(state) = window.app_handle().try_state::<state::AppState>() {
+                    if let Ok(mut slot) = state.terminal.lock() {
+                        if let Some(mut session) = slot.take() {
+                            session.kill();
+                        }
+                    }
+                }
+            }
         })
         .invoke_handler(tauri::generate_handler![
             commands::app_init,
@@ -33,6 +46,10 @@ pub fn run() {
             commands::resolve_conflict_block,
             commands::take_conflict_side,
             commands::mark_conflict_resolved,
+            commands::terminal_open,
+            commands::terminal_write,
+            commands::terminal_resize,
+            commands::terminal_close,
             commands::commit,
             commands::reset_to,
             commands::repo_log,

@@ -154,13 +154,18 @@ fn has_upstream(repo: &str) -> bool {
 }
 
 /// 推送当前分支。新分支还没有上游时，顺手在远程建出来并建立跟踪关系。
-pub fn push_current(repo: &str) -> GitResult<String> {
+/// `force` 时用 `--force-with-lease`：只有远程仍是本地记住的那个版本才允许覆盖。
+pub fn push_current(repo: &str, force: bool) -> GitResult<String> {
     if run_git(repo, &["symbolic-ref", "--quiet", "--short", "HEAD"]).is_err() {
         return Err(GitError::new("当前处于游离 HEAD，先切到一个分支再推送"));
     }
 
     let created_upstream = !has_upstream(repo);
     let mut args: Vec<String> = vec!["push".to_string()];
+    if force && !created_upstream {
+        // 没有上游的新分支没有「租约」可比，不需要也不能加这个参数
+        args.push("--force-with-lease".to_string());
+    }
     if created_upstream {
         // HEAD 在远程会被解析成同名分支
         args.push("--set-upstream".to_string());
@@ -555,7 +560,7 @@ alpha\t \t\t1730000500\tadd\ttabbed subject\n";
         git(&work, &["commit", "-qm", "first"]);
 
         // 没有上游时推送：应该自动 --set-upstream 并建出远程分支
-        push_current(repo).unwrap();
+        push_current(repo, false).unwrap();
         let upstream = run_git(
             repo,
             &["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"],
@@ -568,7 +573,7 @@ alpha\t \t\t1730000500\tadd\ttabbed subject\n";
         std::fs::write(work.join("b.txt"), "b\n").unwrap();
         git(&work, &["add", "b.txt"]);
         git(&work, &["commit", "-qm", "second"]);
-        push_current(repo).unwrap();
+        push_current(repo, false).unwrap();
         let upstream = run_git(
             repo,
             &["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"],
@@ -577,7 +582,15 @@ alpha\t \t\t1730000500\tadd\ttabbed subject\n";
         assert_eq!(upstream.trim(), "origin/feature");
 
         // 已经有上游时走普通 push，仍然成功
-        push_current(repo).unwrap();
+        push_current(repo, false).unwrap();
+
+        // 改写历史后普通推送被拒绝，--force-with-lease 可以覆盖
+        git(&work, &["commit", "--amend", "-qm", "second amended"]);
+        assert!(push_current(repo, false).is_err(), "改写历史后普通推送应被拒");
+        push_current(repo, true).unwrap();
+        let remote_head = run_git(bare.to_str().unwrap(), &["rev-parse", "feature"]).unwrap();
+        let local_head = run_git(repo, &["rev-parse", "HEAD"]).unwrap();
+        assert_eq!(remote_head.trim(), local_head.trim());
 
         let _ = std::fs::remove_dir_all(&root);
     }

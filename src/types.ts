@@ -123,6 +123,8 @@ export interface CommitSummary {
   author: string;
   timestamp: number;
   subject: string;
+  /** 提交信息正文（标题之后的部分） */
+  body: string;
   refs: string;
 }
 

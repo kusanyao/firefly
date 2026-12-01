@@ -190,7 +190,9 @@ body {
 }
 
 .repo-path {
-  flex: 1;
+  /* 只占内容宽度，让后面的分支按钮紧挨着它；路径过长时截断 */
+  flex: 0 1 auto;
+  max-width: 45%;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -458,6 +460,11 @@ body {
   color: var(--fg);
 }
 
+.branch-create-btn.danger:hover {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
 .branch-create {
   padding: 6px;
   border-top: 1px solid var(--border);
@@ -682,6 +689,9 @@ body {
 }
 
 .view-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   border: none;
   background: transparent;
   color: var(--muted);
@@ -691,6 +701,20 @@ body {
   cursor: pointer;
   border-bottom: 2px solid transparent;
   margin-bottom: -1px;
+}
+
+/* 「改动」页签上的未提交改动角标 */
+.tab-badge {
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 10px;
+  line-height: 16px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
 }
 
 .view-tab:hover {
@@ -1092,8 +1116,82 @@ body.resizing.resizing-y * {
   color: var(--danger);
 }
 
-.text {
+.diff-line .text {
   padding-right: 20px;
+  /* 允许选中复制代码；行号和 +/- 符号保持不可选，复制出来更干净 */
+  user-select: text;
+}
+
+.conflict-code,
+.conflict-context {
+  user-select: text;
+}
+
+/* ---------- 内嵌终端 ---------- */
+
+.terminal-panel-wrap {
+  position: relative;
+  flex: none;
+  display: flex;
+  min-height: 0;
+  border-top: 1px solid var(--border);
+}
+
+.terminal-panel {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+
+.terminal-head {
+  height: 28px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  background: var(--panel-2);
+  border-bottom: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.terminal-dot {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.terminal-title {
+  flex: none;
+}
+
+.terminal-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: "Cascadia Mono", Consolas, "JetBrains Mono", monospace;
+  color: var(--faint);
+}
+
+.terminal-host {
+  flex: 1;
+  min-height: 0;
+  padding: 4px 8px;
+}
+
+.terminal-host .xterm {
+  height: 100%;
+}
+
+.icon-btn.active {
+  color: var(--accent);
 }
 
 /* ---------- 关于 ---------- */
@@ -1252,18 +1350,43 @@ body.resizing.resizing-y * {
   min-height: 0;
 }
 
-/* 历史页左栏底部的操作条 */
-.history-actions {
-  flex: none;
+/* 提交行的右键菜单 */
+.context-menu {
+  position: fixed;
+  z-index: 70;
+  min-width: 150px;
+  padding: 4px;
   display: flex;
-  gap: 8px;
-  padding: 8px 10px;
-  border-top: 1px solid var(--border);
+  flex-direction: column;
+  gap: 2px;
+  background: var(--panel-2);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  box-shadow: var(--shadow);
 }
 
-.history-actions .btn {
-  flex: 1;
-  justify-content: center;
+.context-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.context-menu-item:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.context-menu-item:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 .commit-body {
@@ -1412,6 +1535,24 @@ body.resizing.resizing-y * {
   align-items: center;
   gap: 4px;
   flex-wrap: wrap;
+}
+
+/* 提交信息正文：多行原样展示，可选中复制 */
+.commit-body-text {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  max-height: 180px;
+  overflow: auto;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-family: "Cascadia Mono", Consolas, "JetBrains Mono", monospace;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--muted);
+  white-space: pre-wrap;
+  word-break: break-word;
+  user-select: text;
 }
 
 .commit-files {

@@ -62,6 +62,13 @@ pub fn repo_open(
     let root = read_repo_root(&path)?;
     let status = read_status(&root)?;
 
+    // 换仓库时旧终端的工作目录就不对了，直接关掉
+    if let Ok(mut slot) = state.terminal.lock() {
+        if let Some(mut session) = slot.take() {
+            session.kill();
+        }
+    }
+
     {
         let mut store = state
             .store
@@ -80,6 +87,73 @@ pub fn repo_open(
 #[tauri::command(async)]
 pub fn repo_status(repo: String) -> Result<RepoStatus, AppError> {
     Ok(read_status(&repo)?)
+}
+
+fn terminal_slot<'a>(
+    state: &'a State<'_, AppState>,
+) -> Result<std::sync::MutexGuard<'a, Option<crate::terminal::TerminalSession>>, AppError> {
+    state
+        .terminal
+        .lock()
+        .map_err(|_| AppError::internal("终端状态锁失效"))
+}
+
+#[tauri::command(async)]
+pub fn terminal_open(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    repo: String,
+    rows: u16,
+    cols: u16,
+) -> Result<(), AppError> {
+    let mut slot = terminal_slot(&state)?;
+    if let Some(mut old) = slot.take() {
+        old.kill();
+    }
+    let session = crate::terminal::spawn(app, &repo, rows, cols)
+        .map_err(|message| AppError::new("terminal", message))?;
+    *slot = Some(session);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn terminal_write(state: State<'_, AppState>, data: String) -> Result<(), AppError> {
+    use std::io::Write;
+    let mut slot = terminal_slot(&state)?;
+    if let Some(session) = slot.as_mut() {
+        session
+            .writer
+            .write_all(data.as_bytes())
+            .map_err(|e| AppError::with_detail("terminal", "写入终端失败", e.to_string()))?;
+        let _ = session.writer.flush();
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn terminal_resize(state: State<'_, AppState>, rows: u16, cols: u16) -> Result<(), AppError> {
+    let mut slot = terminal_slot(&state)?;
+    if let Some(session) = slot.as_mut() {
+        session
+            .master
+            .resize(portable_pty::PtySize {
+                rows: rows.max(4),
+                cols: cols.max(20),
+                pixel_width: 0,
+                pixel_height: 0,
+            })
+            .map_err(|e| AppError::with_detail("terminal", "调整终端尺寸失败", e.to_string()))?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn terminal_close(state: State<'_, AppState>) -> Result<(), AppError> {
+    let mut slot = terminal_slot(&state)?;
+    if let Some(mut session) = slot.take() {
+        session.kill();
+    }
+    Ok(())
 }
 
 #[tauri::command(async)]
@@ -150,8 +224,8 @@ pub fn pull_current(repo: String) -> Result<MergeOutcome, AppError> {
 }
 
 #[tauri::command(async)]
-pub fn push_current(repo: String) -> Result<String, AppError> {
-    Ok(push_current_impl(&repo)?)
+pub fn push_current(repo: String, force: bool) -> Result<String, AppError> {
+    Ok(push_current_impl(&repo, force)?)
 }
 
 #[tauri::command(async)]
@@ -269,9 +343,7 @@ pub fn toggle_lines(
 
 #[tauri::command(async)]
 pub fn commit(repo: String, message: String, amend: bool) -> Result<CommitResult, AppError> {
-    if message.trim().is_empty() {
-        return Err(AppError::new("invalid_input", "提交信息不能为空"));
-    }
+    // 留空是合法的：合并/遴选冲突时用 git 准备好的提交信息
     Ok(ops::commit(&repo, &message, amend)?)
 }
 

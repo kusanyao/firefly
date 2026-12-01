@@ -44,6 +44,10 @@ interface RepoStore {
   branchesLoading: boolean;
   fetching: boolean;
   syncing: boolean;
+  /** 普通推送被拒（non-fast-forward）后，等待用户确认是否强制推送 */
+  forcePushPending: boolean;
+  /** 底部内嵌终端面板是否展开 */
+  terminalOpen: boolean;
 
   view: ViewMode;
   commits: CommitSummary[];
@@ -73,7 +77,13 @@ interface RepoStore {
   loadBranches: () => Promise<void>;
   fetchRemotes: () => Promise<void>;
   pullChanges: () => Promise<void>;
-  pushChanges: () => Promise<void>;
+  pushChanges: (force?: boolean) => Promise<void>;
+  requestForcePush: () => void;
+  dismissForcePush: () => void;
+  toggleTerminal: () => void;
+  closeTerminal: () => void;
+  /** 组件里发一条 toast 提示 */
+  notify: (text: string) => void;
   checkoutRemote: (remote: string, branch: string) => Promise<void>;
   switchBranch: (branch: string) => Promise<void>;
   createBranch: (branch: string) => Promise<boolean>;
@@ -91,6 +101,12 @@ interface RepoStore {
   selectCommitFile: (path: string) => Promise<void>;
   dismissError: () => void;
   dismissNotice: () => void;
+}
+
+/** 远程分支上有本地没有的提交时，git 会用这些措辞拒绝普通推送。 */
+function isNonFastForward(error: AppError): boolean {
+  const text = `${error.message}\n${error.detail ?? ""}`;
+  return /non-fast-forward|\[rejected\]|Updates were rejected|fetch first/i.test(text);
 }
 
 let selectionSeq = 0;
@@ -132,6 +148,8 @@ export const useRepo = create<RepoStore>((set, get) => {
     branchesLoading: false,
     fetching: false,
     syncing: false,
+    forcePushPending: false,
+    terminalOpen: false,
 
     view: "changes",
     commits: [],
@@ -168,8 +186,11 @@ export const useRepo = create<RepoStore>((set, get) => {
           lastRepo: info.root,
           selection: null,
           diff: null,
+          conflict: null,
           branches: [],
           remotes: [],
+          // 终端的工作目录属于旧仓库，切仓库时收起来（后端也会杀掉会话）
+          terminalOpen: false,
           ...resetHistory,
         });
 
@@ -461,21 +482,41 @@ export const useRepo = create<RepoStore>((set, get) => {
       }
     },
 
-    pushChanges: async () => {
+    pushChanges: async (force = false) => {
       const { repo, status } = get();
       if (!repo) return;
       const hadUpstream = Boolean(status?.upstream);
       try {
         set({ syncing: true, error: null });
-        await ipc.pushCurrent(repo);
-        set({ syncing: false });
-        showNotice(hadUpstream ? t("notice.pushed") : t("notice.pushedNew"));
+        await ipc.pushCurrent(repo, force);
+        set({ syncing: false, forcePushPending: false });
+        showNotice(
+          force
+            ? t("notice.forcePushed")
+            : hadUpstream
+              ? t("notice.pushed")
+              : t("notice.pushedNew"),
+        );
         await get().refresh();
       } catch (error) {
-        set({ syncing: false, error: error as AppError });
+        set({ syncing: false });
+        const appError = error as AppError;
+        // 普通推送因为历史被改写被拒：不当作错误，交给界面询问是否强制推送
+        if (!force && isNonFastForward(appError)) {
+          set({ forcePushPending: true });
+        } else {
+          set({ error: appError });
+        }
         await get().refresh();
       }
     },
+
+    requestForcePush: () => set({ forcePushPending: true }),
+    dismissForcePush: () => set({ forcePushPending: false }),
+
+    toggleTerminal: () => set({ terminalOpen: !get().terminalOpen }),
+    closeTerminal: () => set({ terminalOpen: false }),
+    notify: (text) => showNotice(text),
 
     checkoutRemote: async (remote, branch) => {
       const { repo } = get();

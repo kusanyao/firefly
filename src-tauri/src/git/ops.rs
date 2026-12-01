@@ -186,11 +186,21 @@ pub fn reset_to(repo: &str, hash: &str, mode: ResetMode) -> GitResult<()> {
 }
 
 pub fn commit(repo: &str, message: &str, amend: bool) -> GitResult<CommitResult> {
-    let mut args: Vec<&str> = vec!["commit", "-F", "-"];
-    if amend {
-        args.push("--amend");
+    if message.trim().is_empty() {
+        // 留空就用 git 现成的信息：合并冲突后用 .git/MERGE_MSG，
+        // 遴选冲突后用原提交信息（--no-edit 不会弹编辑器）。
+        let mut args: Vec<&str> = vec!["commit", "--no-edit"];
+        if amend {
+            args.push("--amend");
+        }
+        run_git(repo, &args)?;
+    } else {
+        let mut args: Vec<&str> = vec!["commit", "-F", "-"];
+        if amend {
+            args.push("--amend");
+        }
+        run_git_bytes(repo, &args, Some(message.as_bytes()))?;
     }
-    run_git_bytes(repo, &args, Some(message.as_bytes()))?;
 
     let out = run_git(repo, &["log", "-1", "--format=%h%n%s"])?;
     let mut lines = out.lines();
@@ -438,6 +448,52 @@ mod tests {
         assert!(staged.hunks.is_empty());
         let worktree = read_file_diff(repo, "newfile.txt", false).unwrap();
         assert!(worktree.untracked);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn commits_merge_with_default_message() {
+        let dir = std::env::temp_dir().join(format!("firefly-mergecommit-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        init_repo(&dir);
+        let repo = dir.to_str().unwrap();
+        let run = |args: &[&str]| {
+            std::process::Command::new("git")
+                .arg("-C")
+                .arg(&dir)
+                .args(["-c", "user.name=T", "-c", "user.email=t@e.com"])
+                .args(args)
+                .status()
+                .unwrap()
+        };
+
+        std::fs::write(dir.join("f.txt"), "line 1\nbase\nline 3\n").unwrap();
+        run(&["add", "f.txt"]);
+        run(&["commit", "-qm", "base"]);
+
+        run(&["switch", "-qc", "feature"]);
+        std::fs::write(dir.join("f.txt"), "line 1\nfeature\nline 3\n").unwrap();
+        run(&["commit", "-qam", "feature"]);
+
+        run(&["switch", "-q", "main"]);
+        std::fs::write(dir.join("f.txt"), "line 1\nmain\nline 3\n").unwrap();
+        run(&["commit", "-qam", "main"]);
+
+        let merge = run(&["merge", "feature"]);
+        assert!(!merge.success(), "merge 应该冲突");
+
+        // 解决冲突并暂存
+        std::fs::write(dir.join("f.txt"), "line 1\nmerged\nline 3\n").unwrap();
+        run(&["add", "f.txt"]);
+
+        // 留空信息：应使用 git 生成的合并提交信息
+        let result = commit(repo, "", false).unwrap();
+        assert!(
+            result.subject.to_lowercase().contains("merge"),
+            "subject: {}",
+            result.subject
+        );
 
         let _ = std::fs::remove_dir_all(&dir);
     }

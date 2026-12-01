@@ -8,14 +8,18 @@ import {
   ChevronDown,
   CircleHelp,
   Cloud,
+  Copy,
   FolderOpen,
   GitBranch,
   GitMerge,
   GitPullRequestArrow,
   Plus,
   RefreshCw,
+  SquareTerminal,
   Trash2,
+  UploadCloud,
 } from "lucide-react";
+import { copyText } from "../lib/clipboard";
 import { formatWhen } from "../lib/format";
 import { useT } from "../lib/i18n";
 import { useRepo } from "../stores/repo";
@@ -38,6 +42,8 @@ export function RepoBar() {
   const branchesLoading = useRepo((s) => s.branchesLoading);
   const fetching = useRepo((s) => s.fetching);
   const syncing = useRepo((s) => s.syncing);
+  const forcePushPending = useRepo((s) => s.forcePushPending);
+  const terminalOpen = useRepo((s) => s.terminalOpen);
   const t = useT();
 
   const [menuOpen, setMenuOpen] = useState(false);
@@ -341,6 +347,21 @@ export function RepoBar() {
                         <span className="branch-when">{formatWhen(item.lastCommit)}</span>
                       )}
                     </button>
+                    <button
+                      className="branch-action"
+                      title={t("branch.copy")}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        void (async () => {
+                          const ok = await copyText(item.name);
+                          if (ok) {
+                            useRepo.getState().notify(t("branch.copied", { name: item.name }));
+                          }
+                        })();
+                      }}
+                    >
+                      <Copy size={12} />
+                    </button>
                     {!item.current && !merging && !rebasing && !cherryPicking && (
                       <>
                         <button
@@ -426,6 +447,17 @@ export function RepoBar() {
                 {t("branch.pickCommits")}
               </button>
 
+              <button
+                className="branch-create-btn danger"
+                onClick={() => {
+                  closeMenu();
+                  useRepo.getState().requestForcePush();
+                }}
+              >
+                <UploadCloud size={12} />
+                {t("branch.forcePush")}
+              </button>
+
               {creating ? (
                 <div className="branch-create">
                   <input
@@ -506,6 +538,26 @@ export function RepoBar() {
         </>
       )}
 
+      <button
+        className="icon-btn"
+        title={t("sync.refresh")}
+        onClick={() => void useRepo.getState().refresh()}
+        disabled={!repo}
+      >
+        <RefreshCw size={14} />
+      </button>
+
+      <button
+        className={`icon-btn${terminalOpen ? " active" : ""}`}
+        title={t("terminal.button")}
+        disabled={!repo}
+        onClick={() => useRepo.getState().toggleTerminal()}
+      >
+        <SquareTerminal size={14} />
+      </button>
+
+      <div className="spacer" />
+
       <ThemePanel />
 
       <button
@@ -514,15 +566,6 @@ export function RepoBar() {
         onClick={() => setAboutOpen(true)}
       >
         <CircleHelp size={14} />
-      </button>
-
-      <button
-        className="icon-btn"
-        title={t("sync.refresh")}
-        onClick={() => void useRepo.getState().refresh()}
-        disabled={!repo}
-      >
-        <RefreshCw size={14} />
       </button>
 
       {pendingSwitch && (
@@ -604,6 +647,32 @@ export function RepoBar() {
               </button>
               <button className="btn btn-danger" onClick={() => confirmDelete(true)}>
                 {t("modal.delete.force")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {forcePushPending && (
+        <div
+          className="modal-backdrop"
+          onMouseDown={() => useRepo.getState().dismissForcePush()}
+        >
+          <div className="modal" onMouseDown={(event) => event.stopPropagation()}>
+            <div className="modal-title">{t("forcePush.title")}</div>
+            <div className="modal-body">{t("forcePush.body")}</div>
+            <div className="modal-actions">
+              <button className="btn" onClick={() => useRepo.getState().dismissForcePush()}>
+                {t("common.cancel")}
+              </button>
+              <button
+                className="btn btn-danger"
+                onClick={() => {
+                  useRepo.getState().dismissForcePush();
+                  void useRepo.getState().pushChanges(true);
+                }}
+              >
+                {t("forcePush.confirm")}
               </button>
             </div>
           </div>
